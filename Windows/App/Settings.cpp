@@ -1641,6 +1641,7 @@ void captureShots(HINSTANCE inst, const std::wstring& dir) {
                 if (tab == T_EMOJI) { prefs::setInt(L"EmojiPicker", 1); prefs::setInt(L"EmojiHotkey", 0x20E | 0x300); }   // the emoji page with its shortcut row
                 SetWindowLongPtrW(_nav, GWLP_USERDATA, tab); selectTab(tab, false); pump(tab == T_EXCLUDED ? 1500 : 200);
                 snap(_win, pre + L"main-" + NAV[tab].id + L".png");
+                if (tab == T_ACCENTS) { pageScrollTo(100000); pump(200); snap(_win, pre + L"main-accents-bottom.png"); }
             }
             DestroyWindow(_win);
             for (int s = 0; s < S_COUNT; s++) { openOnboarding(inst, s); ShowWindow(_onbWin, SW_SHOWNOACTIVATE); pump(200); snap(_onbWin, pre + L"guide-" + STEPS[s] + L".png"); DestroyWindow(_onbWin); }
