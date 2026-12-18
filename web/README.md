@@ -9,4 +9,6 @@ Le site de BaKey : HTML, CSS et JavaScript statiques, sans étape de build.
 
 Tester en local : `python3 -m http.server -d web 8000` puis http://localhost:8000.
 
-Déploiement : Cloudflare Pages, dossier de sortie `web`, aucune commande de build, domaine `bakey.dev`.
+Police : Be Vietnam Pro (SIL Open Font License), servie depuis `fonts/`.
+
+Déploiement : Cloudflare Pages (projet `bakey`), dossier de sortie `web`, aucune commande de build, domaine `bakey.dev`.
