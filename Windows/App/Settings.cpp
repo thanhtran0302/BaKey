@@ -1317,8 +1317,12 @@ static void afterHotkeyChange() {
 }
 
 // ---- acknowledgements (AcknowledgementsView.swift; App/Model/Acknowledgements.swift minus Sparkle) ----------------
+/// BaKey's author: on the About window and first in the acknowledgements.
+static const wchar_t* AUTHOR = L"Thanh Tran";
+static const wchar_t* AUTHOR_URL = L"https://github.com/thanhtran0302";
 struct Credit { const wchar_t* name; const wchar_t* by; const wchar_t* license; const wchar_t* url; };
 static const Credit ACK_CODE[] = {
+    {L"BaKey", AUTHOR, L"GPL-3.0", L"https://github.com/thanhtran0302/BaKey"},
     {L"Vikey", L"Tony Dinh", L"GPL-3.0", L"https://github.com/tonyminibot/Vikey"},
     {L"OpenKey", L"Tuyen Mai", L"GPL-3.0", L"https://github.com/tuyenvm/OpenKey"},
     {L"TweetNaCl", L"Daniel J. Bernstein et al.", L"public domain", L"https://tweetnacl.cr.yp.to"},
@@ -1410,7 +1414,7 @@ void showAcknowledgements(HINSTANCE inst) {
 }
 
 // ---- about (the author, the forks it comes from and links) -------------------------------------------------------
-static const int ABW = 380, ABH = 420;
+static const int ABW = 380, ABH = 446;
 static std::vector<Link> _aboutLinks;
 static LRESULT CALLBACK aboutProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -1423,6 +1427,8 @@ static LRESULT CALLBACK aboutProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         RECT r3 = {S(20), S(196), W - S(20), S(220)}; text(mem, t("about.tagline"), r3, F->body, P.text, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         _aboutLinks.clear(); int y = S(246);
         std::vector<std::vector<Seg>> lines = {
+            {{t("about.made"), L"", F->bodySemi, P.text}, {AUTHOR, AUTHOR_URL, F->bodySemi, P.accent}},
+            {},
             {{t("about.fork"), L"", F->tiny, P.secondary}, {L"Vikey", L"https://vikey.app", F->tiny, P.accent}, {t("about.fork_by"), L"", F->tiny, P.secondary}},
             {{t("about.based"), L"", F->tiny, P.secondary}, {L"OpenKey", L"https://github.com/tuyenvm/OpenKey", F->tiny, P.accent}, {t("about.based_by"), L"", F->tiny, P.secondary}},
             {{t("about.license"), L"", F->tiny, P.secondary}},

@@ -227,6 +227,7 @@ static const Row ROWS[] = {
     {"about.title", {L"Giới thiệu BaKey", L"About BaKey", L"À propos de BaKey"}},
     {"about.version", {L"Phiên bản {0}", L"Version {0}", L"Version {0}"}},
     {"about.tagline", {L"Gõ tiếng Việt, tiếng Anh và tiếng Pháp", L"Vietnamese, English and French typing", L"Saisie vietnamienne, anglaise et française"}},
+    {"about.made", {L"Tạo bởi ", L"Made by ", L"Créé par "}},
     {"about.fork", {L"Bản ba ngôn ngữ của ", L"Trilingual fork of ", L"Version trilingue de "}},
     {"about.fork_by", {L" (Tony Dinh)", L" by Tony Dinh", L", par Tony Dinh"}},
     {"about.based", {L"Dựa trên ", L"Based on ", L"Basé sur "}},
