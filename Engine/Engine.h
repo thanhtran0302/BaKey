@@ -218,6 +218,12 @@ void vKeyHandleEvent(const vKeyEvent& event,
 void startNewSession();
 
 /**
+ * How many characters the word being typed shows on screen ("dd" shows "đ": 1). BaKey's text shortcuts use it to
+ * erase the shortcut typed.
+ */
+int vCurrentWordLength();
+
+/**
  * reset spelling value
  */
 void vSetCheckSpelling();
