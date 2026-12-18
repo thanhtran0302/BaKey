@@ -10,6 +10,7 @@
 #include "Updater.h"
 #include "Emoji.h"
 #include "CrashReporter.h"
+#include "I18n.h"
 #include "../../Engine/Vietnamese.h"
 #include "resource.h"
 
@@ -22,6 +23,7 @@ static const UINT WM_TRAY = WM_APP + 1;
 static const UINT WM_VIKEY_SETLANG = WM_APP + 2;   // tests: wParam = language (0 English, 1 Vietnamese)
 static const UINT WM_VIKEY_EMOJI = WM_APP + 5;     // the emoji hotkey, posted from the keyboard hook
 static const UINT WM_VIKEY_RELOAD = WM_APP + 7;    // tests: a setting changed in the registry (WM_APP + 6 is site::WM_SITE)
+static const UINT WM_VIKEY_UILANG = WM_APP + 8;    // the interface language (or the French setting) changed: the tooltip follows
 static const UINT WM_TASKBARCREATED = RegisterWindowMessageW(L"TaskbarCreated");   // Explorer (re)started: the tray is empty
 static const UINT TIMER_FLUSH = 1;
 enum { ID_VIET = 100, ID_ENG, ID_SETTINGS, ID_AUTOSWITCH, ID_UPDATE, ID_LOGTOGGLE, ID_LOG, ID_ABOUT, ID_QUIT, ID_FEEDBACK, ID_GUIDE, ID_AUTOSWITCH_APP };
@@ -58,37 +60,40 @@ static bool darkTaskbar() {
 }
 static void updateTray(int lang) {
     _nid.hIcon = lang ? _iconV : _iconE;
-    wcscpy_s(_nid.szTip, lang ? L"Vikey – Tiếng Việt" : L"Vikey – English");
+    using vikey::i18n::t;
+    wcsncpy_s(_nid.szTip, lang ? t("tray.tip_vi") : vikey::prefs::getInt(L"French", 1) ? t("tray.tip_enfr") : t("tray.tip_en"), _TRUNCATE);
     Shell_NotifyIconW(NIM_MODIFY, &_nid);
 }
 static void toggle(const wchar_t* key, int fallback) { vikey::prefs::setInt(key, !vikey::prefs::getInt(key, fallback)); vikey::core::reloadSettings(); }
 static std::wstring hotkeyLabel() {
     int hk = vikey::prefs::getInt(L"SwitchKeyStatus", 0); if (!hk) hk = 0x7A000206;
-    std::wstring t; if (hk & 0x100) t += L"Ctrl+"; if (hk & 0x200) t += L"Alt+"; if (hk & 0x800) t += L"Shift+"; if (hk & 0x400) t += L"Win+";
-    int k = hk & 0xFF; if (k != 0xFE) { unsigned short ch = keyCodeToCharacter((unsigned int)(k | 0x10000)); if (k == 49) t += L"Space"; else if (ch) t += (wchar_t)ch; } else if (!t.empty()) t.pop_back();
+    std::wstring t; if (hk & 0x100) t += L"Ctrl+"; if (hk & 0x200) t += L"Alt+"; if (hk & 0x800) t += std::wstring(vikey::i18n::t("key.shift")) + L"+"; if (hk & 0x400) t += L"Win+";
+    int k = hk & 0xFF; if (k != 0xFE) { unsigned short ch = keyCodeToCharacter((unsigned int)(k | 0x10000)); if (k == 49) t += vikey::i18n::t("key.space"); else if (ch) t += (wchar_t)ch; } else if (!t.empty()) t.pop_back();
     return t;
 }
 static void showMenu() {
     using namespace vikey;
+    using i18n::t; using i18n::f;
     HMENU m = CreatePopupMenu();
-    AppendMenuW(m, MF_STRING | (core::language() ? MF_CHECKED : 0), ID_VIET, (L"Tiếng Việt\t" + hotkeyLabel()).c_str());
-    AppendMenuW(m, MF_STRING | (prefs::getInt(L"AutoSwitchByTyping", 1) ? MF_CHECKED : 0), ID_AUTOSWITCH, L"Tự chuyển Anh/Việt");
+    AppendMenuW(m, MF_STRING | (core::language() ? MF_CHECKED : 0), ID_VIET, (std::wstring(t("tray.vietnamese")) + L"\t" + hotkeyLabel()).c_str());
+    AppendMenuW(m, MF_STRING | (prefs::getInt(L"AutoSwitchByTyping", 1) ? MF_CHECKED : 0), ID_AUTOSWITCH, t("tray.autoswitch"));
     // per app: remembered for the app in front (the one before the tray click)
     std::wstring app; for (wchar_t c : core::frontAppDisplayName()) { app += c; if (c == L'&') app += L'&'; }   // && shows one &
-    if (core::frontAppExcluded()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, (app + L": đã loại trừ").c_str());
-    else AppendMenuW(m, MF_STRING | (core::autoSwitchForFrontApp() ? MF_CHECKED : 0), ID_AUTOSWITCH_APP, (L"Tự chuyển ở " + app).c_str());
+    if (core::frontAppExcluded()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, f("tray.excluded", {app}).c_str());
+    else AppendMenuW(m, MF_STRING | (core::autoSwitchForFrontApp() ? MF_CHECKED : 0), ID_AUTOSWITCH_APP, f("tray.autoswitch_in", {app}).c_str());
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Mở Vikey…");
+    AppendMenuW(m, MF_STRING | MF_DEFAULT, ID_SETTINGS, t("tray.open"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, ID_GUIDE, L"Hướng dẫn…");
-    AppendMenuW(m, MF_STRING, ID_FEEDBACK, L"Gửi góp ý…");
-    AppendMenuW(m, MF_STRING, ID_UPDATE, L"Kiểm tra cập nhật…");
-    AppendMenuW(m, MF_STRING, ID_ABOUT, L"Giới thiệu Vikey");
+    AppendMenuW(m, MF_STRING, ID_GUIDE, t("tray.guide"));
+    AppendMenuW(m, MF_STRING, ID_FEEDBACK, t("tray.feedback"));
+    AppendMenuW(m, MF_STRING, ID_UPDATE, t("tray.update"));
+    AppendMenuW(m, MF_STRING, ID_ABOUT, t("tray.about"));
     HMENU dbg = CreatePopupMenu();
-    AppendMenuW(dbg, MF_STRING | (prefs::getInt(L"TypingLogEnabled", 0) ? MF_CHECKED : 0), ID_LOGTOGGLE, L"Ghi nhật ký gõ");
-    AppendMenuW(dbg, MF_STRING | (prefs::getInt(L"TypingLogEnabled", 0) ? 0 : MF_GRAYED), ID_LOG, L"Xem nhật ký gõ…");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)dbg, L"Gỡ lỗi");
-    AppendMenuW(m, MF_STRING, ID_QUIT, L"Thoát Vikey");
+    AppendMenuW(dbg, MF_STRING | (prefs::getInt(L"TypingLogEnabled", 0) ? MF_CHECKED : 0), ID_LOGTOGGLE, t("tray.log_toggle"));
+    AppendMenuW(dbg, MF_STRING | (prefs::getInt(L"TypingLogEnabled", 0) ? 0 : MF_GRAYED), ID_LOG, t("tray.log_view"));
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)dbg, t("tray.debug"));
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, ID_QUIT, t("tray.quit"));
     POINT pt; GetCursorPos(&pt); SetForegroundWindow(_hwnd);
     TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, _hwnd, nullptr);
     PostMessageW(_hwnd, WM_NULL, 0, 0);   // or the next menu vanishes at once (TrackPopupMenu remarks)
@@ -110,7 +115,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_SETTINGS: ui::showSettings(GetModuleHandleW(nullptr), false); break;
         case ID_UPDATE: updater::checkNow(h); break;
         case ID_ABOUT: ui::showAbout(GetModuleHandleW(nullptr)); break;
-        case ID_FEEDBACK: ShellExecuteW(nullptr, L"open", L"https://vikey.app/feedback?platform=windows&v=" VIKEY_VERSION_W, nullptr, nullptr, SW_SHOWNORMAL); break;
+        case ID_FEEDBACK: ShellExecuteW(nullptr, L"open", L"https://github.com/thanhtran0302/BaKey/issues", nullptr, nullptr, SW_SHOWNORMAL); break;
         case ID_GUIDE: ui::showOnboarding(GetModuleHandleW(nullptr)); break;
         case ID_LOGTOGGLE: toggle(L"TypingLogEnabled", 0); break;
         case ID_LOG: ui::showTypingLog(GetModuleHandleW(nullptr)); break;
@@ -121,6 +126,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case updater::WM_UPDATER: updater::onEvent(wp); return 0;
     case WM_VIKEY_SETLANG: core::setLanguageQuiet((int)wp); return 1;
     case WM_VIKEY_RELOAD: core::reloadSettings(); return 1;
+    case WM_VIKEY_UILANG: updateTray(core::language()); return 0;
     case WM_VIKEY_EMOJI: if (emoji::isOpen() || !core::excludedAppInFront()) emoji::toggle(); return 0;   // an excluded app came to the front meanwhile: no picker there
     case WM_TIMER: if (wp == TIMER_FLUSH) core::flushTypingLog(); return 0;
     case site::WM_SITE: { HWND w; std::wstring host = site::lastHost(&w); if (w == GetForegroundWindow()) core::onSiteChanged(host); return 0; }
@@ -135,6 +141,14 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     vikey::crash::install();           // a crash leaves a text report (no typed text) for the next launch
     vikey::crash::selfTestIfAsked();   // hidden: --crash-self-test
+    {   // hidden: --ui-shots=<folder> writes every window as PNGs (CI screenshots), without the keyboard hook
+        int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; argv && i < argc; i++) if (wcsncmp(argv[i], L"--ui-shots=", 11) == 0) {
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            vikey::ui::captureShots(inst, argv[i] + 11); LocalFree(argv); return 0;
+        }
+        if (argv) LocalFree(argv);
+    }
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\VikeyRunning");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {   // already running: opening the app again shows its window, like on macOS
         HWND t = FindWindowW(L"VikeyTray", nullptr);
@@ -151,10 +165,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"VikeyTray", L"Vikey", 0, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
     bool dark = darkTaskbar(); _iconV = makeIcon(L'V', dark); _iconE = makeIcon(L'E', dark);
     _nid.cbSize = sizeof(_nid); _nid.hWnd = _hwnd; _nid.uID = 1; _nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; _nid.uCallbackMessage = WM_TRAY; _nid.hIcon = _iconV;
-    wcscpy_s(_nid.szTip, L"Vikey");
+    wcscpy_s(_nid.szTip, vikey::i18n::appName());
     Shell_NotifyIconW(NIM_ADD, &_nid);
     vikey::core::setLanguageObserver([](int lang) { updateTray(lang); vikey::ui::languageChanged(lang); });
-    if (!vikey::core::start()) { MessageBoxW(nullptr, L"Không cài được bộ bắt phím (SetWindowsHookEx).", L"Vikey", MB_ICONERROR); return 1; }
+    if (!vikey::core::start()) { MessageBoxW(nullptr, vikey::i18n::t("hook_fail"), vikey::i18n::appName(), MB_ICONERROR); return 1; }
     updateTray(vikey::core::language());
     vikey::emoji::install(inst);
     vikey::core::setEmojiHotkeyHandler([] { PostMessageW(_hwnd, WM_VIKEY_EMOJI, 0, 0); });   // not inside the hook: opening can take a moment

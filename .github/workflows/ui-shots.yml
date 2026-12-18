@@ -1,0 +1,49 @@
+name: ui-shots
+# Screenshots of every Windows window (main window pages, guide, About) in Vietnamese, English and French, light and
+# dark (French), from the hidden `Vikey.exe --ui-shots=<folder>` mode. Pushed as one commit to the `claude/ui-shots`
+# branch so a review can look at them without downloading an artifact.
+on:
+  push:
+    branches: ['claude/**', '!claude/ui-shots']
+    paths: [Windows/App/**, .github/workflows/ui-shots.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Ninja
+        run: choco install ninja -y --no-progress
+        shell: pwsh
+      - name: Build
+        run: |
+          cmake -S Windows -B Windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build Windows/build --config Release --target vikey
+        shell: pwsh
+      - name: Screenshots
+        run: |
+          $out = Join-Path $PWD 'shots'
+          $p = Start-Process -FilePath Windows/build/App/Vikey.exe -ArgumentList "--ui-shots=$out" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'screenshots timed out' }
+          Get-ChildItem $out | Format-Table Name, Length | Out-Host
+          if ((Get-ChildItem $out -Filter *.png).Count -eq 0) { throw 'no screenshots' }
+        shell: pwsh
+      - name: Push to claude/ui-shots
+        run: |
+          Set-Location shots
+          "Screenshots of $env:GITHUB_SHA ($env:GITHUB_REF_NAME)" | Out-File -Encoding utf8 README.md
+          git init -q
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -b claude/ui-shots
+          git add .
+          git commit -q -m "UI screenshots for $env:GITHUB_SHA"
+          git push -f "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY" HEAD:claude/ui-shots
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}

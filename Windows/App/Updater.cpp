@@ -1,4 +1,5 @@
 #include "Updater.h"
+#include "I18n.h"
 #include "Prefs.h"
 #include "resource.h"
 #include <winhttp.h>
@@ -138,11 +139,11 @@ static void forgetPending() { prefs::remove(L"PendingUpdatePath"); prefs::remove
 static bool download(const Release& r) {
     std::wstring path = installerPath(r);
     std::vector<unsigned char> file;
-    if (!httpGet(r.url, file)) { _lastError = L"Không tải được bản cập nhật."; return false; }
-    if (r.length && file.size() != r.length) { _lastError = L"File tải về không đúng kích thước."; return false; }
-    if (!verify(file, r.signature)) { _lastError = L"Chữ ký của bản cập nhật không hợp lệ."; return false; }
+    if (!httpGet(r.url, file)) { _lastError = i18n::t("upd.dl_fail"); return false; }
+    if (r.length && file.size() != r.length) { _lastError = i18n::t("upd.size"); return false; }
+    if (!verify(file, r.signature)) { _lastError = i18n::t("upd.sig"); return false; }
     std::ofstream f(path, std::ios::binary); f.write((const char*)file.data(), file.size()); f.close();
-    if (!f) { _lastError = L"Không ghi được file cập nhật."; return false; }
+    if (!f) { _lastError = i18n::t("upd.write"); return false; }
     rememberPending(path, r.version);
     return true;
 }
@@ -164,7 +165,7 @@ static void checkThread(bool manual) {
             if (manual) ev = EvAvailable;                      // ask first
             else ev = download(r) ? EvDownloaded : EvFailed;   // automatic: fetch now, install at quit
         }
-    } else _lastError = L"Không kiểm tra được cập nhật. Kiểm tra kết nối mạng rồi thử lại.";
+    } else _lastError = i18n::t("upd.check_fail");
     _manual = manual; _busy = false;
     PostMessageW(_owner, WM_UPDATER, ev, 0);
 }
@@ -176,15 +177,15 @@ void onEvent(WPARAM ev) {
     if (!_manual) return;   // automatic checks stay silent
     std::wstring cur = widen(VIKEY_VERSION);
     switch (ev) {
-    case EvUpToDate: MessageBoxW(nullptr, (L"Bạn đang dùng bản mới nhất của Vikey (" + cur + L").").c_str(), L"Vikey", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND); break;
-    case EvFailed: MessageBoxW(nullptr, _lastError.c_str(), L"Vikey", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND); break;
+    case EvUpToDate: MessageBoxW(nullptr, i18n::f("upd.latest", {cur}).c_str(), i18n::appName(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND); break;
+    case EvFailed: MessageBoxW(nullptr, _lastError.c_str(), i18n::appName(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND); break;
     case EvAvailable: {
-        std::wstring head = L"Vikey " + _found.version + L" đã có", body = L"Bạn đang dùng " + cur + L".";
+        std::wstring head = i18n::f("upd.found", {_found.version}), body = i18n::f("upd.current", {cur});
         if (!_found.notes.empty()) body += L"\n\n" + _found.notes;
-        body += L"\n\nVikey sẽ tải về, cài đặt và tự mở lại.";
-        TASKDIALOG_BUTTON btns[] = {{IDYES, L"Cài đặt"}, {IDNO, L"Để sau"}};
+        body += L"\n\n" + std::wstring(i18n::t("upd.will"));
+        TASKDIALOG_BUTTON btns[] = {{IDYES, i18n::t("upd.install")}, {IDNO, i18n::t("upd.later")}};
         TASKDIALOGCONFIG cfg = {sizeof(cfg)}; cfg.hInstance = GetModuleHandleW(nullptr); cfg.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-        cfg.pszWindowTitle = L"Vikey"; cfg.pszMainIcon = MAKEINTRESOURCEW(IDI_APP); cfg.pszMainInstruction = head.c_str(); cfg.pszContent = body.c_str();
+        cfg.pszWindowTitle = i18n::appName(); cfg.pszMainIcon = MAKEINTRESOURCEW(IDI_APP); cfg.pszMainInstruction = head.c_str(); cfg.pszContent = body.c_str();
         cfg.pButtons = btns; cfg.cButtons = 2; cfg.nDefaultButton = IDYES;
         int pressed = 0; TaskDialogIndirect(&cfg, &pressed, nullptr, nullptr);
         if (pressed != IDYES) break;
@@ -193,7 +194,7 @@ void onEvent(WPARAM ev) {
         break; }
     case EvDownloaded:
         if (runInstaller(_pendingPath, false)) { forgetPending(); PostMessageW(_owner, WM_CLOSE, 0, 0); }
-        else MessageBoxW(nullptr, L"Không chạy được trình cài đặt.", L"Vikey", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+        else MessageBoxW(nullptr, i18n::t("upd.run_fail"), i18n::appName(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
         break;
     }
 }

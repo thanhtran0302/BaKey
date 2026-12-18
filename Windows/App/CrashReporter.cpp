@@ -1,5 +1,6 @@
 #define _HAS_STD_BYTE 0
 #include "CrashReporter.h"
+#include "I18n.h"
 #include "Prefs.h"
 #include "resource.h"
 #include <commctrl.h>
@@ -297,23 +298,23 @@ static HRESULT CALLBACK dialogCallback(HWND h, UINT msg, WPARAM, LPARAM, LONG_PT
 
 /// true = send. Sets "always send" when the box is ticked.
 static bool ask() {
-    const wchar_t* main = L"Vikey vừa bị thoát đột ngột";
-    const wchar_t* content = L"Gửi báo cáo lỗi để Vikey sửa lỗi này? Báo cáo chỉ có thông tin kỹ thuật: vị trí lỗi trong mã, phiên bản Vikey và Windows. Không có chữ bạn đã gõ.";
-    TASKDIALOG_BUTTON buttons[] = {{IDYES, L"Gửi báo cáo"}, {IDNO, L"Không gửi"}};
+    const wchar_t* main = i18n::t("crash.main");
+    const wchar_t* content = i18n::t("crash.body");
+    TASKDIALOG_BUTTON buttons[] = {{IDYES, i18n::t("crash.send")}, {IDNO, i18n::t("crash.dont")}};
     TASKDIALOGCONFIG tc = {sizeof(tc)};
     tc.hInstance = GetModuleHandleW(nullptr);
     tc.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
-    tc.pszWindowTitle = L"Vikey";
+    tc.pszWindowTitle = i18n::appName();
     tc.pszMainIcon = MAKEINTRESOURCEW(IDI_APP);
     tc.pszMainInstruction = main;
     tc.pszContent = content;
     tc.cButtons = 2; tc.pButtons = buttons; tc.nDefaultButton = IDYES;
-    tc.pszVerificationText = L"Luôn gửi, không hỏi lại";
+    tc.pszVerificationText = i18n::t("crash.always");
     tc.pfCallback = dialogCallback;
     int button = 0; BOOL always = FALSE;
     if (FAILED(TaskDialogIndirect(&tc, &button, nullptr, &always))) {   // no common controls 6: a plain message box
         std::wstring text = std::wstring(main) + L"\n\n" + content;
-        button = MessageBoxW(nullptr, text.c_str(), L"Vikey", MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+        button = MessageBoxW(nullptr, text.c_str(), i18n::appName(), MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
         always = FALSE;
     }
     bool yes = button == IDYES;
