@@ -23,7 +23,10 @@ jobs:
       - name: Build
         run: |
           cmake -S Windows -B Windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build Windows/build --config Release --target vikey
+          $out = cmake --build Windows/build --config Release --target vikey 2>&1; $code = $LASTEXITCODE
+          # compiler errors as annotations: readable through the API without the log
+          $out | ForEach-Object { if ("$_" -match ': (fatal )?error ') { "::error::$_" } else { "$_" } }
+          exit $code
         shell: pwsh
       - name: Screenshots
         run: |
