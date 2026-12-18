@@ -16,6 +16,7 @@ namespace Gdiplus { using std::min; using std::max; }
 #include "Emoji.h"
 #include "CrashReporter.h"
 #include "I18n.h"
+#include "Sync.h"
 #include "../../Engine/Vietnamese.h"
 #include "resource.h"
 
@@ -32,6 +33,7 @@ static const UINT WM_VIKEY_RELOAD = WM_APP + 7;    // tests: a setting changed i
 static const UINT WM_VIKEY_UILANG = WM_APP + 8;    // the interface language (or the French setting) changed: the tooltip follows
 static const UINT WM_TASKBARCREATED = RegisterWindowMessageW(L"TaskbarCreated");   // Explorer (re)started: the tray is empty
 static const UINT TIMER_FLUSH = 1;
+static const UINT TIMER_SYNC = 2;    // the sync folder (Sync.h): a look every few seconds
 enum { ID_VIET = 100, ID_ENG, ID_SETTINGS, ID_AUTOSWITCH, ID_UPDATE, ID_LOGTOGGLE, ID_LOG, ID_ABOUT, ID_QUIT, ID_FEEDBACK, ID_GUIDE, ID_AUTOSWITCH_APP };
 
 static HWND _hwnd; static NOTIFYICONDATAW _nid = {};
@@ -153,7 +155,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_VIKEY_RELOAD: core::reloadSettings(); return 1;
     case WM_VIKEY_UILANG: updateTray(core::language()); return 0;
     case WM_VIKEY_EMOJI: if (emoji::isOpen() || !core::excludedAppInFront()) emoji::toggle(); return 0;   // an excluded app came to the front meanwhile: no picker there
-    case WM_TIMER: if (wp == TIMER_FLUSH) core::flushTypingLog(); return 0;
+    case WM_TIMER: if (wp == TIMER_FLUSH) core::flushTypingLog(); else if (wp == TIMER_SYNC) sync::tick(); return 0;
     case site::WM_SITE: { HWND w; std::wstring host = site::lastHost(&w); if (w == GetForegroundWindow()) core::onSiteChanged(host); return 0; }
     case WM_SETTINGCHANGE: {
         if (!lp || wcscmp((LPCWSTR)lp, L"ImmersiveColorSet") != 0) return 0;   // a theme change: every other setting broadcast is ignored
@@ -209,6 +211,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     vikey::core::setEmojiHotkeyHandler([] { PostMessageW(_hwnd, WM_VIKEY_EMOJI, 0, 0); });   // not inside the hook: opening can take a moment
     if (!vikey::prefs::has(L"FirstRunDone")) vikey::ui::showSettings(inst, true);
     SetTimer(_hwnd, TIMER_FLUSH, 10000, nullptr);
+    // settings taken in from a file or another PC: the core, the emoji picker, every open window and the tray follow
+    vikey::sync::setOnApplied([] { vikey::core::reloadSettings(); vikey::emoji::settingsChanged(); vikey::ui::uiLanguageChanged(); });
+    vikey::sync::tick();
+    SetTimer(_hwnd, TIMER_SYNC, 3000, nullptr);
     vikey::updater::start(_hwnd);
     vikey::crash::checkAtLaunch();   // after a crash: ask to send the report (on its own thread)
     vikey::site::start(_hwnd);   // per-website memory and password fields, read off the hook thread

@@ -1744,10 +1744,14 @@ static bool asSameLetters(const Uint32* a, const int& na, const Uint32* b, const
     return true;
 }
 
+static bool asLearnedKeys(const Uint32* keys, const int& count, const int& side);
 static bool asShouldRestoreToEnglishCore(bool& literalOnly) {
     if (!asEnabled() || !_asWordStartOk) return false;
     asInitLetters();
     if (_stateIndex < 2 || _stateIndex < _index) return false;
+    //BaKey: a word the user put back to Vietnamese before stays Vietnamese (with or without the keys Telex dropped)
+    if (asLearnedKeys(KeyStates, _stateIndex, 1)) return false;
+    if (_asDropN > 0) { Uint32 full[MAX_BUFF]; int n = asStatesWithDrops(full, MAX_BUFF - 1); if (asLearnedKeys(full, n, 1)) return false; }
     //D69: the same keys as the word just before read the same way, when that one stayed Vietnamese or auto switch
     //just turned it Vietnamese ("his his" -> "hí hí", then "hí" again)
     if (_asRepeatN > 0 && asSameLetters(KeyStates, _stateIndex, _asRepeat, _asRepeatN)) return false;
@@ -1960,6 +1964,7 @@ static void asRestoreToEnglish(const int& handleCode, bool literalOnly) {
     int back = 0, newCount = _stateIndex, deleteCount = _index;
     bool acronym = !asFewCapitals(KeyStates, _stateIndex);
     while (!literalOnly && !acronym && back < _asPrevCount && (_asSwitchFrench ? _asPrev[back].frLookbackOk : _asPrev[back].lookbackOk) &&
+           !asLearnedKeys(_asPrev[back].raw, _asPrev[back].rawCount, 1) &&   //BaKey: a learned Vietnamese word doesn't follow
            newCount + _asPrev[back].rawCount + 1 < MAX_BUFF && deleteCount + _asPrev[back].shownCount + 1 < MAX_BUFF) {
         newCount += _asPrev[back].rawCount + 1;
         deleteCount += _asPrev[back].shownCount + 1;
@@ -2118,6 +2123,7 @@ bool vAutoSwitchCheckEnglishWord(const Uint32* keys, const int& count,
     asInitLetters();
     char raw[AS_KEY_LEN];
     if (!asRawWord(keys, count, raw)) return false;
+    if (asLearnedKeys(keys, count, 0)) return false;   //BaKey: a word the user put back as typed before stays as typed
     //2+ capitals: acronyms and identifiers stay as typed. All capitals (Caps Lock Vietnamese, "COONG") may still
     //convert, but only to a common syllable and never when the keys are English (USA, EST stay): D23
     bool allCaps = true;
@@ -2210,6 +2216,7 @@ bool vAutoSwitchCheckEnglishWord(const Uint32* keys, const int& count,
         int pc = previousCounts[back];
         char praw[AS_KEY_LEN];
         if (pc < 2 || !asRawWord(pk, pc, praw) || !asFewCapitals(pk, pc)) break;
+        if (asLearnedKeys(pk, pc, 0)) break;   //BaKey: a word the user keeps as typed doesn't follow
         int pen = asEnglishScore(praw);
         bool changed;
         int pvn = asReplay(pk, pc, earlier[back], earlierCount[back], &changed);
@@ -2839,4 +2846,44 @@ int vCurrentWordPlain(char* out, const int& size) {
     }
     out[_index] = 0;
     return _index;
+}
+
+/*==========================================================================================================*/
+/* BaKey: words the user taught by undoing an automatic switch (Engine.h). Two small sets of lowercase letters,  */
+/* looked up only when one isn't empty, so typing costs nothing until something is learned.                  */
+static std::unordered_map<std::string, char> _asLearned[2];
+
+void vAutoSwitchLearnedClear() { _asLearned[0].clear(); _asLearned[1].clear(); }
+
+static bool asLearnedLetters(const char* letters, std::string& out) {
+    out.clear();
+    for (const char* p = letters; *p; p++) {
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        if (c < 'a' || c > 'z' || out.size() + 1 >= AS_KEY_LEN) return false;
+        out += c;
+    }
+    return out.size() >= 2;
+}
+
+void vAutoSwitchLearnedAdd(const char* letters, const int& side) {
+    std::string w;
+    if ((side == 0 || side == 1) && letters && asLearnedLetters(letters, w)) _asLearned[side][w] = 1;
+}
+
+bool vAutoSwitchIsLearned(const char* letters, const int& side) {
+    std::string w;
+    return (side == 0 || side == 1) && letters && asLearnedLetters(letters, w) && _asLearned[side].count(w) > 0;
+}
+
+bool vAutoSwitchLettersOf(const Uint32* keys, const int& count, char* out) {
+    asInitLetters();
+    return asRawWord(keys, count, out);
+}
+
+static bool asLearnedKeys(const Uint32* keys, const int& count, const int& side) {
+    if (_asLearned[side].empty() || count < 2) return false;
+    asInitLetters();
+    char raw[AS_KEY_LEN];
+    return asRawWord(keys, count, raw) && _asLearned[side].count(raw) > 0;
 }
