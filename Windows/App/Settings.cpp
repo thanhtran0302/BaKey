@@ -1041,7 +1041,7 @@ static void paintOnboarding(HWND h) {
     HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, S(48), S(48), LR_DEFAULTCOLOR);
     if (icon) { DrawIconEx(mem, x0, S(OP), icon, S(48), S(48), 0, nullptr, DI_NORMAL); DestroyIcon(icon); }
     drawWordmark(mem, F->wordmark, x0 + S(62), S(OP) - S(2));
-    RECT tl = {x0 + S(62), S(OP) + S(26), right - S(90), S(OP) + S(48)}; text(mem, t("onb.tagline"), tl, F->caption, P.secondary, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    RECT tl = {x0 + S(62), S(OP) + S(26), right, S(OP) + S(48)}; text(mem, t("onb.tagline"), tl, F->caption, P.secondary, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     RECT st = {right - S(120), S(OP), right, S(OP) + S(20)}; text(mem, f("onb.step", {std::to_wstring(_step + 1), std::to_wstring((int)S_COUNT)}), st, F->tinySemi, P.secondary, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
     float segW = (cw - SF(6) * (S_COUNT - 1)) / S_COUNT;
     for (int i = 0; i < S_COUNT; i++) roundRect(g, RectF(x0 + i * (segW + SF(6)), (float)S(OP) + SF(66), segW, SF(4)), SF(2), gp(i <= _step ? P.accent : P.ctrlDown), Color(0, 0, 0, 0));

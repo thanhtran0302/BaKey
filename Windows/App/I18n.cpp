@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <string.h>
 #include <unordered_map>
+#include <vector>
 
 namespace vikey { namespace i18n {
 
@@ -289,10 +290,22 @@ Lang lang() {
 
 struct Key { size_t operator()(const char* s) const { size_t h = 1469598103934665603ULL; while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; } return h; } };
 struct Eq { bool operator()(const char* a, const char* b) const { return strcmp(a, b) == 0; } };
-static const std::unordered_map<const char*, const Row*, Key, Eq>& table() {
-    static const std::unordered_map<const char*, const Row*, Key, Eq> m = [] {   // built once (thread-safe static)
-        std::unordered_map<const char*, const Row*, Key, Eq> r;
-        for (const Row& row : ROWS) r[row.key] = &row;
+/// French typography: a no-break space before : ; ? ! and inside « », so a line never starts with them.
+static std::wstring frenchSpaces(std::wstring s) {
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != L' ') continue;
+        wchar_t next = i + 1 < s.size() ? s[i + 1] : 0, prev = i ? s[i - 1] : 0;
+        if (next == L':' || next == L';' || next == L'?' || next == L'!' || next == L'\u00BB' || prev == L'\u00AB') s[i] = L'\u00A0';
+    }
+    return s;
+}
+struct Entry { const wchar_t* text[3]; };
+static const std::unordered_map<const char*, Entry, Key, Eq>& table() {
+    static std::vector<std::wstring> french;   // the French texts with no-break spaces (the table points into it)
+    static const std::unordered_map<const char*, Entry, Key, Eq> m = [] {   // built once (thread-safe static)
+        std::unordered_map<const char*, Entry, Key, Eq> r;
+        french.reserve(sizeof(ROWS) / sizeof(*ROWS));
+        for (const Row& row : ROWS) { french.push_back(frenchSpaces(row.text[FR])); r[row.key] = {{row.text[VI], row.text[EN], french.back().c_str()}}; }
         return r;
     }();
     return m;
@@ -303,7 +316,7 @@ const wchar_t* t(const char* key) {
     if (it == table().end()) {
         static thread_local std::wstring missing; missing.assign(key, key + strlen(key)); return missing.c_str();
     }
-    return it->second->text[lang()];
+    return it->second.text[lang()];
 }
 
 std::wstring f(const char* key, std::initializer_list<std::wstring> args) {
