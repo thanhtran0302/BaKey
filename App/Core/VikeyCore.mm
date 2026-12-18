@@ -288,7 +288,7 @@ extern "C" {
             NSNumber* ascii = (__bridge NSNumber*)TISGetInputSourceProperty(isource, kTISPropertyInputSourceIsASCIICapable);
             return !ascii.boolValue;
         }
-        return ![lang isLike:@"en"];
+        return !([lang isLike:@"en"] || (vFrench && [lang isLike:@"fr"]));   // trilingual fork: French keyboards (AZERTY) too
     }
 
     /// Dvorak, Colemak, AZERTY...: map each key back to its QWERTY position so Telex works.
@@ -423,6 +423,7 @@ extern "C" {
         vSetCheckSpelling();
         vRestoreIfWrongSpelling = get(@"RestoreIfInvalidWord", 1);
         vTeencode = get(@"Teencode", 1);   // D53: zui zẻ, zậy, gòy, thík
+        vFrench = get(@"French", 1);       // trilingual fork: French words stay as typed
         vTelexStyle = get(@"TelexStyle", 0);   // D56: Telex / Simple Telex 1 / 2
         vUseModernOrthography = get(@"ModernOrthography", 1);
                 vUseSmartSwitchKey = get(@"UseSmartSwitchKey", 1);

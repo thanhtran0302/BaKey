@@ -79,6 +79,25 @@ void VikeyDriver::resetContext() {
     vAutoSwitchForget();
 }
 
+VKEdit VikeyDriver::pressAccented(char16_t ch, double now) {
+    VKEdit e;
+    updatePause(now);
+    undoActive = false; undoneCount = 0;
+    if (vLanguage == 1) {
+        if (vAutoSwitchForeignLetter()) {
+            e.deleteCount = H->backspaceCount;
+            for (int i = H->newCharCount - 1; i >= 0; i--) e.text.push_back(charOf(H->charData[i]));
+        }
+        e.text.push_back(ch);
+        if (vAutoSwitchByTyping) { switchTo(0); e.languageChanged = true; } else startNewSession();
+        enCount = 0; enValid = false; prevN = 0; enAfterDouble = false;   //the rest of the word stays as typed
+        return e;
+    }
+    e.text.push_back(ch);
+    enValid = false;   //a word with an accented letter is never turned Vietnamese
+    return e;
+}
+
 VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
     VKEdit e;
     updatePause(now);

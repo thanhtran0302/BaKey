@@ -26,6 +26,9 @@ public:
     VikeyDriver();
     /** A key press (letters, digits, punctuation, KEY_SPACE, KEY_RETURN, KEY_DELETE). now: seconds, any clock. */
     VKEdit press(Uint16 key, bool shift, double now = 0);
+    /** Trilingual fork: a letter the keyboard composed that Telex never makes (é, è, ç, ï... from a US-International
+     *  dead key). The word is French: keys Telex changed are put back, and auto switch leaves Vietnamese. */
+    VKEdit pressAccented(char16_t ch, double now = 0);
     /** The user switched language by hand (VI/EN key). */
     void manualSwitch(double now = 0);
     /** Set the language without counting as a manual switch (start of a field). */

@@ -141,9 +141,14 @@ bool vAutoSwitchCheckEnglishWord(const Uint32* keys, const int& count,
  * Right after vAutoSwitchCheckEnglishWord converted a word, Backspace history is that word (it is on screen).
  */
 void vAutoSwitchForget();
+/** Trilingual fork: a letter Telex never makes (é from a dead key, ç, ï) arrives inside the current word: the word is
+ *  not Vietnamese. When Telex changed the word, the engine output puts back the keys typed (vRestore) and returns true. */
+bool vAutoSwitchForeignLetter();
 
 /** Teencode spelling (D53): z/dz for d, open "ie"/"oy", k after i/ư. On (1) by default. Defined in Engine.cpp. */
 extern int vTeencode;
+/** Trilingual fork: French words count as not Vietnamese, like English ones (0 = off, Vikey's behavior). */
+extern int vFrench;
 
 /** Telex style (D56): 0 = Telex, 1 = Simple Telex 1 ([ and ] are brackets, a lone w stays w),
  *  2 = Simple Telex 2 ([ and ] are brackets, a lone w is still ư). uw / ow / aw work in all three. Defined in Engine.cpp. */
