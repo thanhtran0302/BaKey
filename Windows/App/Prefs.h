@@ -16,6 +16,8 @@ void setString(const wchar_t* key, const std::wstring& value);
 void remove(const wchar_t* key);
 /// "Software\\BaKey", under HKEY_CURRENT_USER.
 const wchar_t* rootKey();
+/// Tests only (Tests/sync_test.cpp): another key instead, to play two PCs without touching the real settings.
+void useRootForTests(const wchar_t* root);
 
 /// %LOCALAPPDATA%\BaKey, created if needed.
 std::wstring appDataDir();

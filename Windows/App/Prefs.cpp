@@ -5,12 +5,14 @@
 namespace vikey { namespace prefs {
 
 static const wchar_t* ROOT = L"Software\\BaKey";
+static bool _testRoot = false;
 static const wchar_t* OLD_ROOT = L"Software\\Vikey";   // before the rename (and the upstream Vikey app's own key)
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static const wchar_t* RUN_VALUE = L"BaKey";
 static const wchar_t* OLD_RUN_VALUE = L"Vikey";
 
 const wchar_t* rootKey() { return ROOT; }
+void useRootForTests(const wchar_t* root) { ROOT = root; _testRoot = true; }
 
 static std::wstring folderOf(const std::wstring& path) { size_t at = path.find_last_of(L"\\/"); return at == std::wstring::npos ? L"" : path.substr(0, at); }
 
@@ -18,6 +20,7 @@ static std::wstring folderOf(const std::wstring& path) { size_t at = path.find_l
 /// needed and doesn't exist yet, the old one is copied (not moved: an upstream Vikey may still use it). "Open at sign-in"
 /// follows when the old Run entry was ours: it points to a Vikey.exe that is gone, or one next to this BaKey.exe.
 static void migrateFromVikey() {
+    if (_testRoot) return;
     HKEY h;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, ROOT, 0, KEY_READ, &h) == ERROR_SUCCESS) { RegCloseKey(h); return; }
     HKEY old; if (RegOpenKeyExW(HKEY_CURRENT_USER, OLD_ROOT, 0, KEY_READ, &old) != ERROR_SUCCESS) return;

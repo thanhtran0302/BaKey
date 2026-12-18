@@ -70,6 +70,12 @@ void remove(const std::wstring& key) {
     save(items);
 }
 
+void setAll(const std::vector<Item>& items) {
+    std::wstring s;
+    for (auto& i : items) { s += i.key; s += L'\t'; s += i.text; s += L'\n'; }
+    save(parse(s));   // parse normalizes, drops invalid ones, keeps the last of a key twice
+}
+
 void reload() {
     _on = enabled(); _map.clear();
     for (auto& i : all()) _map[i.key] = i.text;
