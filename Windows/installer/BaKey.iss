@@ -293,19 +293,19 @@ procedure AddHeader(Parent: TWinControl; Step: Integer);
 var
   I, X: Integer;
   L: TNewStaticText;
-  Names: array[1..3] of String;
+  Names: array[0..2] of String;
 begin
   L := AddText(Parent, 0, 0, 418, 30, 200, 12, False, Muted, FmtMessage(CustomMessage('VersionLabel'), ['{#Version}']));
   L.Alignment := taRightJustify;
-  Names[1] := CustomMessage('StepWelcome');
-  Names[2] := CustomMessage('StepInstall');
-  Names[3] := CustomMessage('StepDone');
+  Names[0] := CustomMessage('StepWelcome');
+  Names[1] := CustomMessage('StepInstall');
+  Names[2] := CustomMessage('StepDone');
   for I := 1 to 3 do begin
     X := MARGIN + ((I - 1) * 598) div 3;   // segments of 191.3 with gaps of 8 (make_art.py)
     if I = Step then
-      AddText(Parent, 0, 0, X, 97, 190, 12, True, Brand, Names[I])
+      AddText(Parent, 0, 0, X, 97, 190, 12, True, Brand, Names[I - 1])
     else
-      AddText(Parent, 0, 0, X, 97, 190, 12, False, Muted, Names[I]);
+      AddText(Parent, 0, 0, X, 97, 190, 12, False, Muted, Names[I - 1]);
   end;
 end;
 
@@ -376,8 +376,7 @@ begin
   try
     Fill.Width := 1;
     Fill.Height := 1;
-    Fill.Canvas.Brush.Color := Brand;
-    Fill.Canvas.FillRect(Rect(0, 0, 1, 1));
+    Fill.Canvas.Pixels[0, 0] := Brand;
     ProgressFill := TBitmapImage.Create(WizardForm);
     ProgressFill.Parent := WizardForm.InstallingPage;
     ProgressFill.Stretch := True;
