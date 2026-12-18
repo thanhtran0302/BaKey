@@ -4,6 +4,7 @@
 #include "AccentPicker.h"
 #include "Prefs.h"
 #include "ExcludedApps.h"
+#include "Shortcuts.h"
 #include "Engine.h"
 #include <psapi.h>
 #include <mmsystem.h>
@@ -138,6 +139,14 @@ static int _undoneCount = 0;
 
 static void StartEnglishWord(bool valid) { _enCount = 0; _enValid = valid; _enAfterShortcut = false; }
 static void ResetEnglishWord(bool valid) { _enAfterDouble = false; _undoneCount = 0; StartEnglishWord(valid); _enPrevN = 0; _enNavOffset = 0; vAutoSwitchForget(); }   // also the D51 round trip: after a click or a switch → must not bring the old word back
+
+// ---- BaKey: text shortcuts (Shortcuts.h) ------------------------------------------------------------------
+// The letters and digits typed since the last space or punctuation, as typed. Space after one of the user's shortcuts
+// ("tl") erases it and types its text ("trả lời ") instead. Only a word that starts after a space, punctuation, a click
+// or a new field counts: after ← → or a Backspace into what was there, what is before the cursor isn't known.
+static std::wstring _scWord; static bool _scValid = true;
+static int _fieldMode = 0;   // core::setFieldMode
+static void ScReset(bool valid) { _scWord.clear(); _scValid = valid; }
 
 // ---- Typing log ------------------------------------------------------------------------
 static int vAccentHold = 1, vAccentHoldMs = 450;   // BaKey: press-and-hold accent picker (AccentPicker.h)
@@ -322,7 +331,7 @@ void onForegroundChanged() {
     queryFrontMostApp();
     _siteHost.clear();
     ResetEnglishWord(true); _autoFixUndo.active = false;
-    TLEndWord("app"); _tlApp = _frontApp;
+    TLEndWord("app"); _tlApp = _frontApp; ScReset(true);
     // is it excluded now, and which auto switch setting applies (it can differ per app)
     UpdateFrontExcluded();
     // an excluded app came to the front with the picker open: the picker closes, so its keys go to the app
@@ -391,6 +400,7 @@ void reloadSettings() {
     vAccentHold = prefs::getInt(L"AccentHold", 1);              // BaKey: press and hold a letter for its accents
     vAccentHoldMs = std::max(150, std::min(2000, prefs::getInt(L"AccentHoldMs", 450)));           // trilingual fork: French words stay as typed, dead keys compose
     vUseSmartSwitchKey = prefs::getInt(L"UseSmartSwitchKey", 1);
+    shortcuts::reload();                                         // BaKey: text shortcuts
     LoadAutoSwitchPerApp();
     vAutoSwitchByTyping = AutoSwitchPaused() ? 0 : AutoSwitchForApp(_frontApp);
     _excludedApps = excluded::exeNames();
@@ -499,7 +509,8 @@ static bool windowsShortcut(DWORD vk, unsigned flag) {
 }
 /// Volume, media, browser and launch keys, PrintScreen: they go on and the picker stays open.
 static bool deviceKey(DWORD vk) { return vk == VK_SNAPSHOT || (vk >= VK_BROWSER_BACK && vk <= VK_LAUNCH_APP2); }
-void resetTyping() { ResetEnglishWord(true); _autoFixUndo.active = false; startNewSession(); }
+void resetTyping() { ResetEnglishWord(true); _autoFixUndo.active = false; startNewSession(); ScReset(true); }
+void setFieldMode(int mode) { _fieldMode = mode; ScReset(true); }
 void insertText(const std::wstring& text) {
     resetTyping();
     batchText(text.c_str(), (int)text.size());   // KEYEVENTF_UNICODE per UTF-16 unit: surrogate pairs arrive as one character
@@ -540,6 +551,7 @@ static bool UndoAutoFixWithBackspace() {
     if (vLanguage != _autoFixUndo.language) { vLanguage = _autoFixUndo.language; VKLanguageChanged(true); }
     startNewSession();
     ResetEnglishWord(false);   // the cursor is at the end of a word we didn't see typed
+    ScReset(false);            // a text shortcut put back stays as typed
     // back in English with the typed keys on screen: they are the current word again, so typing on
     // ("vaay" + "j") is checked as a whole ("vaayj" -> "vậy"); the same word again stays as typed (D32)
     if (vLanguage == 0 && _autoFixUndo.keyCount > 0) {
@@ -667,7 +679,7 @@ static wchar_t ComposeDead(DeadAccent a, wchar_t c) {
 static void SendChar(wchar_t c) { batchText(&c, 1); flushBatch(); }
 /// A letter Telex never makes arrived inside the current word (é from a dead key).
 static void HandleAccentedLetter(wchar_t ch) {
-    _autoFixUndo.active = false;
+    _autoFixUndo.active = false; _scValid = false;   // "é" is no shortcut letter
     if (vLanguage == 1 && !(vOtherLanguage && _otherInputLanguage)) {
         if (vAutoSwitchForeignLetter()) { pData->code = vWillProcess; SendEngineOutput(); }   // keys Telex changed go back
         SendChar(ch);
@@ -734,6 +746,7 @@ static void HandleAccentedLetter(wchar_t ch);
 static void PickAccent(int index) {
     const std::wstring forms = accent::shown();
     accent::hide();
+    _scValid = false;   // the word now has a letter no shortcut has
     if (index < 0 || index >= (int)forms.size()) return;
     wchar_t ch = forms[index];
     _autoFixUndo.active = false;
@@ -822,6 +835,54 @@ static bool ProcessTypingKey() {
     return true;   // consumed
 }
 
+// ---- BaKey: text shortcuts ------------------------------------------------------------------------------
+static bool IsShortcutLetter(DWORD vk) { return vk >= 'A' && vk <= 'Z'; }
+static bool IsShortcutDigit(DWORD vk) { return ((vk >= '0' && vk <= '9') && !(_flag & F_SHIFT)) || (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9); }
+/// Follows the word being typed (before the key is handled).
+static void ScNoteKey(DWORD vk) {
+    if (_flag & (F_CONTROL | F_ALT | F_WIN)) { ScReset(false); return; }   // Ctrl+V, Ctrl+Z…: the text before the cursor changed
+    if (IsShortcutLetter(vk) || IsShortcutDigit(vk)) {
+        if (!_scValid) return;
+        if ((int)_scWord.size() >= shortcuts::MAX_KEY) { _scValid = false; return; }
+        bool upper = IsShortcutLetter(vk) && (((_flag & F_SHIFT) != 0) != ((_flag & F_CAPS) != 0));
+        wchar_t c = vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9 ? (wchar_t)(L'0' + (vk - VK_NUMPAD0)) : IsShortcutLetter(vk) && !upper ? (wchar_t)(vk + 32) : (wchar_t)vk;
+        _scWord += c; return;
+    }
+    if (vk == VK_BACK) { if (_scWord.empty()) _scValid = false; else _scWord.pop_back(); return; }
+    switch (vk) {   // the cursor moves or text goes: what is before it isn't known
+    case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN: case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT: case VK_DELETE: case VK_INSERT: case VK_ESCAPE:
+        ScReset(false); return;
+    }
+    // Telex: [ and ] are ơ and ư, letters of the word
+    if (vLanguage == 1 && vTelexStyle == 0 && (vk == VK_OEM_4 || vk == VK_OEM_6)) { ScReset(false); return; }
+    ScReset(true);   // space, Enter, Tab, punctuation: a new word starts
+}
+/// Space right after a shortcut: erases it and types its text and the space. true = done (the space is consumed).
+/// Backspace right after it takes the space, a second one puts the shortcut back (like an automatic correction, D61).
+static bool TryExpandShortcut(DWORD vk) {
+    if (vk != VK_SPACE || (_flag & (F_CONTROL | F_ALT | F_WIN)) || !_scValid || _scWord.empty() || _fieldMode) return false;
+    std::wstring text; if (!shortcuts::expand(_scWord, text)) return false;
+    int onScreen = (int)_scWord.size();
+    if (vLanguage == 1 && !(vOtherLanguage && _otherInputLanguage)) { int n = vCurrentWordLength(); if (n > 0) onScreen = n; }   // Telex may show fewer ("dd" is "đ")
+    int removeCount = onScreen;
+    if (vFixRecommendBrowser) { wchar_t e = 0x202F; batchText(&e, 1); removeCount++; }   // an address bar's suggestion goes first
+    batchBackspaces(removeCount);
+    std::wstring out = text + L" ";
+    batchText(out.c_str(), (int)out.size());
+    flushBatch();
+    TLEndWord("shortcut");
+    // Backspace undo: the text and the space, back to the shortcut as typed
+    int shown = 0; for (wchar_t c : out) if (!IS_LOW_SURROGATE(c)) shown++;   // a Backspace takes a whole emoji
+    _autoFixUndo = {};
+    int n = 0; for (wchar_t c : _scWord) if (n < MAX_BUFF) _autoFixUndo.text[n++] = c;
+    _autoFixUndo.textCount = n; _autoFixUndo.keyCount = 0; _autoFixUndo.removeCount = shown; _autoFixUndo.language = vLanguage;
+    _autoFixUndo.breakGone = false;
+    startNewSession(); ResetEnglishWord(true);
+    _autoFixUndo.active = shown < 200;   // a long text: Backspace just deletes
+    ScReset(true);
+    return true;
+}
+
 // ---- Hooks --------------------------------------------------------------------------------
 static bool modifierVk(DWORD vk, bool down) {
     unsigned bit = 0;
@@ -908,10 +969,15 @@ static LRESULT CALLBACK keyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
 
     // an excluded app (remote desktop...) is in front: every key goes through as typed
     if (excludedAppInFront()) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
+    // BaKey: the key of a new text shortcut is typed as is ("dd" stays "dd")
+    if (_fieldMode == 2) { resetTyping(); return CallNextHookEx(_kbHook, nCode, wParam, lParam); }
 
     // trilingual fork: US-International dead keys (' ` ^ " ~) are composed here, so Telex sees é as a French letter
     // BaKey: press and hold a letter for its accents
     if (vAccentHold || accent::isOpen()) { int r = HandleAccentKey(k->vkCode); if (r >= 0) return 1; }
+    // BaKey: text shortcuts ("tl" + Space -> "trả lời "); not while a dead key waits for its letter
+    if (_dead == DA_NONE && TryExpandShortcut(k->vkCode)) { cancelModifierHotkey(); return 1; }
+    ScNoteKey(k->vkCode);
     if (vFrench) { int r = HandleDeadKey(k->vkCode); if (r >= 0) return r ? 1 : CallNextHookEx(_kbHook, nCode, wParam, lParam); }
     return ProcessTypingKey() ? 1 : CallNextHookEx(_kbHook, nCode, wParam, lParam);
 }
@@ -930,7 +996,7 @@ static LRESULT CALLBACK mouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
         cancelModifierHotkey();   // Ctrl+Shift-click: the modifiers were for the click, so releasing them isn't the Ctrl+Shift hotkey
         _hotkeyVk = 0; _emojiVk = 0;   // a missed key-up (focus change, lock screen) must not swallow the next Alt+Z
         if (excludedAppInFront()) return CallNextHookEx(_mouseHook, nCode, wParam, lParam);   // an excluded app: Vikey stays out
-        _autoFixUndo.active = false; TLNoteClick();
+        _autoFixUndo.active = false; TLNoteClick(); ScReset(true);
         if (vLanguage == 0) ResetEnglishWord(true);
         else vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
     }

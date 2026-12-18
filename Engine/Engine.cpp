@@ -525,6 +525,8 @@ void restoreLastTypingState() {
     }
 }
 
+int vCurrentWordLength() { return _index; }
+
 void startNewSession() {
     _asDropN = 0;
     _index = 0;

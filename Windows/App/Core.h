@@ -37,6 +37,9 @@ void setEmojiHotkeyHandler(std::function<void()> f);
 void setEmojiPickerOpen(bool open, HWND picker);
 /// Forget the word being typed (the cursor moved to another field without a click).
 void resetTyping();
+/// BaKey's own text fields on the shortcuts page: 0 as usual, 1 no text shortcut expands (the text of a new shortcut),
+/// 2 keys go through as typed, no Telex either (the shortcut's key: "dd" must stay "dd").
+void setFieldMode(int mode);
 /// Types text into the focused app (KEYEVENTF_UNICODE; surrogate pairs for astral emoji).
 void insertText(const std::wstring& text);
 

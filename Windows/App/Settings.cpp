@@ -11,6 +11,7 @@
 #include "ExcludedApps.h"
 #include "I18n.h"
 #include "AccentPicker.h"
+#include "Shortcuts.h"
 #include "resource.h"
 #include <commctrl.h>
 #include <windowsx.h>
@@ -425,11 +426,11 @@ static LRESULT CALLBACK hotkeyProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 // Sidebar navigation (Windows 11 Settings): an icon and a title per page; the selected one on a tinted pill with an
 // accent bar. GWLP_USERDATA = selected index; BN_CLICKED on change; the arrow keys move.
 struct NavDef { const wchar_t* id; const char* title; wchar_t icon; };
-static const NavDef NAV[] = {   // Segoe Fluent Icons: Settings, Switch, Font, Characters, Emoji2, Blocked
+static const NavDef NAV[] = {   // Segoe Fluent Icons: Settings, Switch, Font, Characters, LightningBolt, Emoji2, Blocked
     {L"general", "nav.general", 0xE713}, {L"auto", "nav.auto", 0xE8AB}, {L"viet", "nav.viet", 0xE8D2}, {L"accents", "nav.accents", 0xE8C1},
-    {L"emoji", "nav.emoji", 0xE76E}, {L"excluded", "nav.excluded", 0xE733}};
-enum { T_GENERAL, T_AUTO, T_VIET, T_ACCENTS, T_EMOJI, T_EXCLUDED };
-static const int NAV_COUNT = 6, NAV_H = 40, NAV_GAP = 4;
+    {L"shortcuts", "nav.shortcuts", 0xE945}, {L"emoji", "nav.emoji", 0xE76E}, {L"excluded", "nav.excluded", 0xE733}};
+enum { T_GENERAL, T_AUTO, T_VIET, T_ACCENTS, T_SHORTCUTS, T_EMOJI, T_EXCLUDED };
+static const int NAV_COUNT = 7, NAV_H = 40, NAV_GAP = 4;
 static bool _navKeys = false;   // the nav was last used with the arrow keys: show the focus ring
 static LRESULT CALLBACK navProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     int sel = (int)GetWindowLongPtrW(h, GWLP_USERDATA);
@@ -532,8 +533,8 @@ static int popupChoice(HWND owner, HWND button, const std::vector<std::wstring>&
 // is for, then each setting as a card with its title, its explanation and its control. The page scrolls when it is
 // taller than the window (a long list of excluded apps, a small screen). Reopens on the last page ("MainWindowTab").
 enum { C_SEG = 200, C_HOTKEY, C_BEEP, C_AUTO, C_PAUSE, C_SMART, C_SITE, C_MARK, C_SPELL, C_RESTORE, C_LOGIN, C_UPDATE, C_LOGKEYS, C_EMOJI, C_EMOJIKEY, C_FEEDBACK, C_STYLE,
-       C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_ACCTRY, C_UILANG, C_GUIDE, C_ABOUT,
-       L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_ACCTRY, O_EDIT = 520, C_EXCL_REMOVE = 600 };
+       C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_ACCTRY, C_UILANG, C_GUIDE, C_ABOUT, C_SC_ON, C_SC_KEY, C_SC_TEXT, C_SC_ADD, C_SC_TRY,
+       L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_ACCTRY, O_EDIT = 520, C_EXCL_REMOVE = 600, C_SC_REMOVE = 2000 };
 static const UINT WM_REBUILD = WM_APP + 20;
 static const UINT WM_UILANG_TRAY = WM_APP + 8;   // to the tray window: the interface language changed (main.cpp)
 static const int WIN_W = 860, WIN_H = 620, SB = 256, PX = 32, PR = 36;   // logical pixels; SB = sidebar width
@@ -716,11 +717,12 @@ static void paintPage(HWND h) {
         if (hasEmoji(r.desc)) colorText(p.mem, r.desc, dr, SF(13), r.muted ? P.tertiary : P.secondary);
         else text(p.mem, r.desc, dr, F->caption, r.muted ? P.tertiary : P.secondary, DT_LEFT | DT_WORDBREAK);
     }
-    if (hasCtl(C_ACCTRY)) {   // the try field: a text box drawn around the borderless edit
-        RECT er; GetWindowRect(_ctl[C_ACCTRY], &er); MapWindowPoints(nullptr, h, (POINT*)&er, 2);
+    for (int id : {C_ACCTRY, C_SC_KEY, C_SC_TEXT, C_SC_TRY}) {   // text fields: a text box drawn around the borderless edit
+        if (!hasCtl(id)) continue;
+        RECT er; GetWindowRect(_ctl[id], &er); MapWindowPoints(nullptr, h, (POINT*)&er, 2);
         RectF box(er.left - SF(12), er.top - SF(8), (float)(er.right - er.left) + SF(24), SF(36));
         roundRect(g, box, SF(6), gp(P.ctrl), gp(P.ctrlBorder));
-        if (GetFocus() == _ctl[C_ACCTRY]) roundRect(g, RectF(box.X + SF(1), box.GetBottom() - SF(2.5f), box.Width - SF(2), SF(2)), SF(1), gp(P.accent), Color(0, 0, 0, 0));
+        if (GetFocus() == _ctl[id]) roundRect(g, RectF(box.X + SF(1), box.GetBottom() - SF(2.5f), box.Width - SF(2), SF(2)), SF(1), gp(P.accent), Color(0, 0, 0, 0));
     }
     // a thin scroll indicator (drag it, or use the wheel)
     if (_contentH > p.rc.bottom) {
@@ -760,6 +762,70 @@ static void buildExcludedRows() {
     if (_exclShown.empty()) addRow(t("excl.empty"), L"", 0, 0, 0);
 }
 
+// ---- BaKey: text shortcuts page (Shortcuts.h) ----------------------------------------------------------------
+// On top, the switch; then a card to add one (its abbreviation, its text, Add; Enter adds too); then the list, a click on
+// one puts it back in the card to change its text; then a field to try them.
+static void buildPage(bool keepScroll);
+static std::vector<shortcuts::Item> _scShown;   // the shortcuts listed, in the order of their remove buttons
+/// The fields on this page: the abbreviation is typed as is (no Telex: "dd" stays "dd"), letters and digits only;
+/// no shortcut expands in the text of a new one. Enter in the abbreviation goes to the text, in the text it adds.
+static LRESULT CALLBACK scEditProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    switch (m) {
+    case WM_SETFOCUS: core::setFieldMode(id == C_SC_KEY ? 2 : id == C_SC_TEXT ? 1 : 0); break;
+    case WM_KILLFOCUS: core::setFieldMode(0); break;
+    case WM_KEYDOWN:
+        if (w == VK_RETURN && id == C_SC_KEY && hasCtl(C_SC_TEXT)) { SetFocus(_ctl[C_SC_TEXT]); return 0; }
+        if (w == VK_RETURN && id == C_SC_TEXT) { PostMessageW(_win, WM_COMMAND, MAKEWPARAM(C_SC_ADD, BN_CLICKED), 0); return 0; }
+        break;
+    case WM_CHAR:
+        if (w == L'\r' || w == L'\n') return 0;
+        if (id == C_SC_KEY && w >= 32 && !((w >= L'a' && w <= L'z') || (w >= L'A' && w <= L'Z') || (w >= L'0' && w <= L'9'))) { MessageBeep(MB_OK); return 0; }
+        break;
+    case WM_NCDESTROY: RemoveWindowSubclass(h, scEditProc, id); break;
+    }
+    return DefSubclassProc(h, m, w, l);
+}
+static HWND scEdit(int id, int x, int y, int w, const std::wstring& cue, int limit) {
+    HWND e = makeChild(_page, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL | (id == C_SC_KEY ? ES_LOWERCASE : 0), x + S(12), y + S(8), w - S(24), S(20), id, F->body);
+    SendMessageW(e, EM_SETCUEBANNER, TRUE, (LPARAM)cue.c_str());
+    SendMessageW(e, EM_LIMITTEXT, limit, 0);
+    if (id != C_SC_TRY) SetWindowSubclass(e, scEditProc, id, 0);
+    _ctl[id] = e; return e;
+}
+static void buildShortcutRows() {
+    section(t("sec.settings"));
+    toggleRow(t("sc.on"), t("sc.on.d"), C_SC_ON, shortcuts::enabled());
+    section(t("sec.sc.new"));
+    {   // abbreviation · text · Add
+        int y = _y; addRow(L"", L"", 0, 0, 0);
+        int x = S(PX) + S(16), right = S(PX) + cardW() - S(16), by = y + (S(52) - S(36)) / 2;
+        int bw = std::max(S(96), textWidth(F->bodySemi, t("sc.add")) + S(40)), kw = S(170);
+        scEdit(C_SC_KEY, x, by, kw, t("sc.key.cue"), shortcuts::MAX_KEY);
+        scEdit(C_SC_TEXT, x + kw + S(10), by, right - bw - S(10) - (x + kw + S(10)), t("sc.text.cue"), shortcuts::MAX_TEXT);
+        HWND b = makeButton(_page, t("sc.add"), true, right - bw, by, bw, S(36), C_SC_ADD, P.card); _ctl[C_SC_ADD] = b;
+    }
+    _scShown = shortcuts::all();
+    section(f(_scShown.empty() ? "sec.sc.list" : "sec.sc.list.edit", {std::to_wstring(_scShown.size())}));
+    for (size_t i = 0; i < _scShown.size(); i++) {
+        POINT p = addRow(_scShown[i].key, _scShown[i].text, S(24), S(24), C_SC_REMOVE + (int)i);
+        HWND minus = pageChild(L"BaKeyMinus", L"", 0, p, S(24), S(24), C_SC_REMOVE + (int)i);
+        _tipTexts.push_back(f("sc.remove", {_scShown[i].key})); addTip(minus, _tipTexts.back().c_str());
+    }
+    if (_scShown.empty()) addRow(t("sc.empty"), t("sc.empty.d"), 0, 0, 0);
+    section(t("sec.acc.try"));
+    { POINT p = addRow(t("acc.try"), t("sc.try.d"), S(240), S(36), C_SC_TRY);
+      scEdit(C_SC_TRY, p.x, p.y, S(240), L"", 200); }
+}
+static void addShortcut() {
+    if (!hasCtl(C_SC_KEY) || !hasCtl(C_SC_TEXT)) return;
+    auto textOf = [](HWND e) { int n = GetWindowTextLengthW(e); std::wstring s(n + 1, 0); GetWindowTextW(e, &s[0], n + 1); s.resize(n); return s; };
+    std::wstring k = shortcuts::normalizeKey(textOf(_ctl[C_SC_KEY])), v = shortcuts::normalizeText(textOf(_ctl[C_SC_TEXT]));
+    if (k.empty() || v.empty()) { MessageBeep(MB_OK); SetFocus(_ctl[k.empty() ? C_SC_KEY : C_SC_TEXT]); return; }
+    shortcuts::put(k, v);
+    buildPage(true);
+    if (hasCtl(C_SC_KEY)) SetFocus(_ctl[C_SC_KEY]);
+}
+
 static void buildPage(bool keepScroll = true) {
     useDpi(_page);
     int keep = keepScroll ? _scroll : 0;
@@ -768,7 +834,7 @@ static void buildPage(bool keepScroll = true) {
     if (_tooltip) { DestroyWindow(_tooltip); _tooltip = nullptr; }
     for (auto it = _ctl.begin(); it != _ctl.end();) { if (it->first != C_SEG && it->first != C_NAV) it = _ctl.erase(it); else ++it; }
     _rows.clear(); _heads.clear(); _arts.clear(); _tipTexts.clear();
-    static const char* SUBS[] = {"page.general", "page.auto", "page.viet", "page.accents", "page.emoji", "page.excluded"};
+    static const char* SUBS[] = {"page.general", "page.auto", "page.viet", "page.accents", "page.shortcuts", "page.emoji", "page.excluded"};
     _pageTitle = t(NAV[_tab].title); _pageSub = t(SUBS[_tab]);
     _subY = S(70); _subH = textHeight(F->caption, _pageSub, cardW());
     _y = _subY + _subH + S(22);
@@ -808,6 +874,9 @@ static void buildPage(bool keepScroll = true) {
         section(t("sec.acc.letters"));
         _arts.push_back({_y, S(18) + 6 * S(36) + S(10), ART_ACCENT_LETTERS}); _y += S(18) + 6 * S(36) + S(10) + S(4);
         break; }
+    case T_SHORTCUTS:
+        buildShortcutRows();
+        break;
     case T_EMOJI: {   // Emoji
         bool emojiOn = prefs::getInt(L"EmojiPicker", 0) != 0;
         toggleRow(t("emoji"), t("emoji.d"), C_EMOJI, emojiOn);
@@ -931,7 +1000,7 @@ static LRESULT CALLBACK pageProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: paintPage(h); return 0;
     case WM_ERASEBKGND: return 1;
     case WM_COMMAND:
-        if (LOWORD(wp) == C_ACCTRY) { if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) InvalidateRect(h, nullptr, FALSE); return 0; }
+        if (LOWORD(wp) == C_ACCTRY || LOWORD(wp) == C_SC_KEY || LOWORD(wp) == C_SC_TEXT || LOWORD(wp) == C_SC_TRY) { if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) InvalidateRect(h, nullptr, FALSE); return 0; }
         return SendMessageW(_win, WM_COMMAND, wp, lp);   // the main window handles every control
     case WM_CTLCOLOREDIT: {
         static std::map<COLORREF, HBRUSH> brushes; HBRUSH& b = brushes[P.ctrl]; if (!b) b = CreateSolidBrush(P.ctrl);
@@ -939,8 +1008,17 @@ static LRESULT CALLBACK pageProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEWHEEL: pageScrollTo(_scroll - GET_WHEEL_DELTA_WPARAM(wp) * S(64) / WHEEL_DELTA); return 0;
     case WM_LBUTTONDOWN: {
         RECT rc; GetClientRect(h, &rc);
-        if (_contentH > rc.bottom && GET_X_LPARAM(lp) > rc.right - S(16)) { _dragFrom = GET_Y_LPARAM(lp); _dragScroll = _scroll; SetCapture(h); }
-        else SetFocus(_nav);
+        if (_contentH > rc.bottom && GET_X_LPARAM(lp) > rc.right - S(16)) { _dragFrom = GET_Y_LPARAM(lp); _dragScroll = _scroll; SetCapture(h); return 0; }
+        if (_tab == T_SHORTCUTS && hasCtl(C_SC_KEY) && hasCtl(C_SC_TEXT)) {   // a shortcut clicked: into the card, to change its text
+            int y = GET_Y_LPARAM(lp) + _scroll;
+            for (auto& r : _rows) if (r.ctlId >= C_SC_REMOVE && r.ctlId < C_SC_REMOVE + (int)_scShown.size() && y >= r.y && y < r.y + r.h) {
+                auto& it = _scShown[r.ctlId - C_SC_REMOVE];
+                SetWindowTextW(_ctl[C_SC_KEY], it.key.c_str()); SetWindowTextW(_ctl[C_SC_TEXT], it.text.c_str());
+                SetFocus(_ctl[C_SC_TEXT]); SendMessageW(_ctl[C_SC_TEXT], EM_SETSEL, 0, -1);
+                return 0;
+            }
+        }
+        SetFocus(_nav);
         return 0; }
     case WM_MOUSEMOVE:
         if (_dragFrom >= 0) { RECT rc; GetClientRect(h, &rc); float track = (float)rc.bottom - S(16), th = std::max((float)S(40), track * rc.bottom / _contentH);
@@ -964,6 +1042,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         int id = LOWORD(wp); HWND c = (HWND)lp;
         auto flag = [&](const wchar_t* pref) { prefs::setInt(pref, toggleOn(c)); core::reloadSettings(); refreshEnabled(); };
         if (id >= C_EXCL_REMOVE && id < C_EXCL_REMOVE + (int)_exclShown.size()) { excluded::remove(_exclShown[id - C_EXCL_REMOVE]); excludedChanged(); return 0; }
+        if (id >= C_SC_REMOVE && id < C_SC_REMOVE + (int)_scShown.size()) { shortcuts::remove(_scShown[id - C_SC_REMOVE].key); buildPage(); return 0; }
         switch (id) {
         case C_SEG: core::setLanguageByUser(GetWindowLongPtrW(_seg, GWLP_USERDATA) == 0 ? 1 : 0); break;
         case C_NAV: selectTab((int)GetWindowLongPtrW(c, GWLP_USERDATA)); break;
@@ -975,6 +1054,8 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case C_SMART: flag(L"UseSmartSwitchKey"); break;
         case C_SITE: flag(L"SmartSwitchPerSite"); break;
         case C_ACCENT: flag(L"AccentHold"); break;
+        case C_SC_ON: flag(L"TextShortcutsOn"); break;
+        case C_SC_ADD: addShortcut(); break;
         case C_ACCENTMS: { int i = popupChoice(_win, c, accentDelayLabels(), accentDelayIndex());
             if (i >= 0) { prefs::setInt(L"AccentHoldMs", kAccentDelays[i]); core::reloadSettings(); buildPage(); } break; }
         case C_STYLE: { int i = popupChoice(_win, c, {t("style.0"), t("style.1"), t("style.2")}, prefs::getInt(L"TelexStyle", 0));
@@ -1003,11 +1084,11 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_REBUILD: InvalidateRect(_win, nullptr, FALSE); buildPage(); return 0;
     case WM_RUNNINGAPPS: {
         auto* apps = (std::vector<excluded::RunningApp>*)lp; _addMenuPending = false;
-        if (_tab == 4 && _ctl.count(C_EXCL_ADD)) showAddMenu(_ctl[C_EXCL_ADD], *apps);
+        if (_tab == T_EXCLUDED && _ctl.count(C_EXCL_ADD)) showAddMenu(_ctl[C_EXCL_ADD], *apps);
         delete apps; return 0; }
     case WM_EXCLAPPS: {
         auto* apps = (std::vector<ExclApp>*)lp;
-        if ((unsigned)wp == _exclGeneration) { freeExclApps(_exclApps); _exclApps.swap(*apps); if (_tab == 4) buildPage(); }
+        if ((unsigned)wp == _exclGeneration) { freeExclApps(_exclApps); _exclApps.swap(*apps); if (_tab == T_EXCLUDED) buildPage(); }
         freeExclApps(*apps); delete apps; return 0; }
     case WM_DPICHANGED: {
         useDpi((int)HIWORD(wp)); RECT* r = (RECT*)lp;
@@ -1018,7 +1099,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
         if (_tooltip) DestroyWindow(_tooltip);
         _win = nullptr; _seg = nullptr; _nav = nullptr; _page = nullptr; _tooltip = nullptr; _scroll = 0; _addMenuPending = false;
-        _ctl.clear(); _rows.clear(); _heads.clear(); _exclShown.clear(); _tipTexts.clear(); return 0;
+        _ctl.clear(); _rows.clear(); _heads.clear(); _exclShown.clear(); _scShown.clear(); _tipTexts.clear(); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -1036,7 +1117,7 @@ static void openMain(HINSTANCE inst, int tab, bool save) {
     _win = makeWindow(L"BaKeyMain", i18n::appName(), MAIN_STYLE, WIN_W, WIN_H);
     styleFrame(_win, P.bg);
     _tab = tab;
-    if (_tab == 4 && save) lookForInstalled(true);
+    if (_tab == T_EXCLUDED && save) lookForInstalled(true);
     buildMain();
     centerOnMouseScreen(_win);
 }
@@ -1644,9 +1725,15 @@ void captureShots(HINSTANCE inst, const std::wstring& dir) {
             std::wstring pre = dir + L"\\" + LANGS[lg] + (theme ? L"-dark-" : L"-");
             openMain(inst, 0, false); ShowWindow(_win, SW_SHOWNOACTIVATE); pump(300);
             for (int tab = 0; tab < NAV_COUNT; tab++) {
-                if (tab == T_EMOJI) { prefs::setInt(L"EmojiPicker", 1); prefs::setInt(L"EmojiHotkey", 0x20E | 0x300); }   // the emoji page with its shortcut row
+                if (tab == T_EMOJI) { prefs::setInt(L"EmojiPicker", 1); prefs::setInt(L"EmojiHotkey", 0x20E | 0x300); }
+                bool examples = tab == T_SHORTCUTS && shortcuts::all().empty();
+                if (examples) {   // the page with a few shortcuts listed (taken away after the shot)
+                    shortcuts::put(L"tl", L"trả lời"); shortcuts::put(L"mtn", L"maintenant"); shortcuts::put(L"btw", L"by the way");
+                    shortcuts::put(L"addr", L"12 rue de la Paix, 75002 Paris"); shortcuts::put(L"cmn", L"Cảm ơn bạn nhiều nhé!");
+                }   // the emoji page with its shortcut row
                 SetWindowLongPtrW(_nav, GWLP_USERDATA, tab); selectTab(tab, false); pump(tab == T_EXCLUDED ? 1500 : 200);
                 snap(_win, pre + L"main-" + NAV[tab].id + L".png");
+                if (examples) for (auto& it : shortcuts::all()) shortcuts::remove(it.key);
                 if (tab == T_ACCENTS) { pageScrollTo(100000); pump(200); snap(_win, pre + L"main-accents-bottom.png"); }
             }
             DestroyWindow(_win);
