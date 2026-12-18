@@ -2,15 +2,10 @@ name: windows
 on:
   push:
     branches: [windows, main]
-    tags: ['v*']
     paths: [Engine/**, Tools/autoswitch/**, Windows/**, .github/workflows/windows.yml]
   pull_request:
     paths: [Engine/**, Tools/autoswitch/**, Windows/**, .github/workflows/windows.yml]
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Existing GitHub release tag to package for and upload to (e.g. v1.0.14)"
-        required: false
+  workflow_dispatch:   # builds and tests only. To publish a version with its installers: Actions → "Publier BaKey"
 jobs:
   engine:
     strategy:
@@ -49,53 +44,3 @@ jobs:
         with:
           name: BaKey-windows-${{ matrix.arch }}
           path: Windows/build/App/BaKey.exe
-
-  # Tag v<version> (pushed by Tools/release/release.sh): installers + portable zips onto the GitHub release.
-  package:
-    needs: engine
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    env:
-      CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
-      CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: "Code signing tool (ssign - Certum SimplySign cloud cert, headless)"
-        if: env.CERTUM_OTP != ''
-        run: |
-          Invoke-WebRequest -Uri https://github.com/Le-Syl21/ssign/releases/download/v0.1.8/ssign-windows-x86_64.zip -OutFile ssign.zip
-          Expand-Archive ssign.zip -DestinationPath ssign
-          $exe = (Get-ChildItem ssign -Recurse -Filter ssign.exe | Select-Object -First 1).FullName
-          "SSIGN=$exe" >> $env:GITHUB_ENV
-        shell: pwsh
-      - name: Installers (Inno Setup) + portable zips, signed when the certificate secrets exist
-        run: |
-          $ver = (Select-String -Path project.yml -Pattern 'MARKETING_VERSION: "([^"]+)"').Matches[0].Groups[1].Value
-          "$ver" | Out-Host
-          New-Item -ItemType Directory -Force dist | Out-Null
-          function Sign($file) {
-            if (-not $env:SSIGN) { "unsigned: $file (no CERTUM_OTP secret)" | Out-Host; return }
-            & $env:SSIGN $file
-            if ($LASTEXITCODE -ne 0) { throw "signing failed: $file" }
-          }
-          foreach ($arch in @('x64', 'arm64')) {
-            $src = "artifacts/BaKey-windows-$arch"
-            Sign "$src/BaKey.exe"
-            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVersion=$ver" "/DArch=$arch" "/DSrc=$((Resolve-Path $src).Path)" Windows/installer/BaKey.iss
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-            Sign "Windows/installer/out/BaKey-$ver-$arch-Setup.exe"
-            Move-Item "Windows/installer/out/BaKey-$ver-$arch-Setup.exe" dist/
-            Compress-Archive -Path "$src/BaKey.exe" -DestinationPath "dist/BaKey-$ver-$arch-portable.zip"
-          }
-          Get-ChildItem dist | Out-Host
-        shell: pwsh
-      - name: Upload to the release
-        run: gh release upload "${{ inputs.release_tag || github.ref_name }}" dist/* --clobber -R ${{ github.repository }}
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
