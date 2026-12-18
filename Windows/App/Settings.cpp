@@ -425,9 +425,11 @@ static LRESULT CALLBACK hotkeyProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 // Sidebar navigation (Windows 11 Settings): an icon and a title per page; the selected one on a tinted pill with an
 // accent bar. GWLP_USERDATA = selected index; BN_CLICKED on change; the arrow keys move.
 struct NavDef { const wchar_t* id; const char* title; wchar_t icon; };
-static const NavDef NAV[] = {   // Segoe Fluent Icons: Settings, Switch, Font, Emoji2, Blocked
-    {L"general", "nav.general", 0xE713}, {L"auto", "nav.auto", 0xE8AB}, {L"viet", "nav.viet", 0xE8D2}, {L"emoji", "nav.emoji", 0xE76E}, {L"excluded", "nav.excluded", 0xE733}};
-static const int NAV_COUNT = 5, NAV_H = 40, NAV_GAP = 4;
+static const NavDef NAV[] = {   // Segoe Fluent Icons: Settings, Switch, Font, Characters, Emoji2, Blocked
+    {L"general", "nav.general", 0xE713}, {L"auto", "nav.auto", 0xE8AB}, {L"viet", "nav.viet", 0xE8D2}, {L"accents", "nav.accents", 0xE8C1},
+    {L"emoji", "nav.emoji", 0xE76E}, {L"excluded", "nav.excluded", 0xE733}};
+enum { T_GENERAL, T_AUTO, T_VIET, T_ACCENTS, T_EMOJI, T_EXCLUDED };
+static const int NAV_COUNT = 6, NAV_H = 40, NAV_GAP = 4;
 static bool _navKeys = false;   // the nav was last used with the arrow keys: show the focus ring
 static LRESULT CALLBACK navProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     int sel = (int)GetWindowLongPtrW(h, GWLP_USERDATA);
@@ -530,8 +532,8 @@ static int popupChoice(HWND owner, HWND button, const std::vector<std::wstring>&
 // is for, then each setting as a card with its title, its explanation and its control. The page scrolls when it is
 // taller than the window (a long list of excluded apps, a small screen). Reopens on the last page ("MainWindowTab").
 enum { C_SEG = 200, C_HOTKEY, C_BEEP, C_AUTO, C_PAUSE, C_SMART, C_SITE, C_MARK, C_SPELL, C_RESTORE, C_LOGIN, C_UPDATE, C_LOGKEYS, C_EMOJI, C_EMOJIKEY, C_FEEDBACK, C_STYLE,
-       C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_UILANG, C_GUIDE, C_ABOUT,
-       L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_EDIT = 520, C_EXCL_REMOVE = 600 };
+       C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_ACCTRY, C_UILANG, C_GUIDE, C_ABOUT,
+       L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_ACCTRY, O_EDIT = 520, C_EXCL_REMOVE = 600 };
 static const UINT WM_REBUILD = WM_APP + 20;
 static const UINT WM_UILANG_TRAY = WM_APP + 8;   // to the tray window: the interface language changed (main.cpp)
 static const int WIN_W = 860, WIN_H = 620, SB = 256, PX = 32, PR = 36;   // logical pixels; SB = sidebar width
@@ -539,7 +541,9 @@ static HWND _win, _seg, _nav, _page, _logWin, _logList, _logSummary, _logGrid, _
 static std::map<int, HWND> _ctl;
 struct PRow { int y, h; std::wstring title, desc; int ctlId; HICON icon; bool muted; };
 struct PHead { int y; std::wstring text; };
-static std::vector<PRow> _rows; static std::vector<PHead> _heads;
+enum ArtKind { ART_ACCENT_HERO, ART_ACCENT_LETTERS };
+struct PArt { int y, h; ArtKind kind; };   // painted illustrations (the accents page)
+static std::vector<PRow> _rows; static std::vector<PHead> _heads; static std::vector<PArt> _arts;
 static std::wstring _pageTitle, _pageSub; static int _subY = 0, _subH = 0;
 static int _tab = 0;                     // index into NAV
 static int _scroll = 0, _contentH = 0;   // the page's scroll offset and height (pixels)
@@ -635,12 +639,69 @@ static void paintMain(HWND h) {
     text(p.mem, std::wstring(i18n::appName()) + L" " VIKEY_VERSION_W, vr, F->tiny, P.tertiary);
 }
 
+// The accents page: a picture of the picker as it opens (a held key, then its row of accented forms), and every letter
+// that has accents with its forms, in the picker's order.
+static int drawKeycap(Graphics& g, HDC mem, const std::wstring& k, int x, int y, int hgt, HFONT fnt, int minW = 0) {
+    int kw = std::max(minW, textWidth(mem, fnt, k) + S(16));
+    roundRect(g, RectF((float)x, (float)y, (float)kw, (float)hgt), SF(6), gp(P.keycap), gp(P.ctrlBorder));
+    Pen under(gp(P.ctrlBorder), SF(2)); g.DrawLine(&under, x + SF(5), (float)(y + hgt), x + kw - SF(5), (float)(y + hgt));
+    RECT kr = {x, y, x + kw, y + hgt}; text(mem, k, kr, fnt, P.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE); return kw;
+}
+static void drawPickerMock(Graphics& g, HDC mem, const std::wstring& forms, int x, int y, int maxW) {
+    // like AccentPicker.cpp: a rounded bubble, each form with its number, the first one on an indigo pill
+    int n = (int)std::min<size_t>(forms.size(), 7), cell = S(40), pad = S(6);
+    int w = std::min(maxW, n * cell + 2 * pad), hgt = S(56);
+    for (int i = 3; i >= 1; i--) roundRect(g, RectF((float)x, (float)(y + i), (float)w, (float)hgt), SF(10), Color((BYTE)(P.dark ? 40 : 14), 0, 0, 0), Color(0, 0, 0, 0));
+    roundRect(g, RectF((float)x, (float)y, (float)w, (float)hgt), SF(10), gp(P.card), gp(P.border));
+    for (int i = 0; i < n; i++) {
+        int cx = x + pad + i * cell; if (cx + cell > x + w) break;
+        bool sel = i == 0;
+        if (sel) roundRect(g, RectF((float)cx + SF(2), (float)y + SF(6), (float)cell - SF(4), (float)hgt - SF(12)), SF(7), gp(P.accent), Color(0, 0, 0, 0));
+        RECT cr = {cx, y + S(6), cx + cell, y + S(34)}; text(mem, std::wstring(1, forms[i]), cr, F->onbTitle, sel ? P.onAccent : P.text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT nr = {cx, y + S(33), cx + cell, y + S(48)}; text(mem, std::to_wstring(i + 1), nr, F->tiny, sel ? P.onAccent : P.tertiary, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+}
+static void paintAccentHero(Graphics& g, HDC mem, int x0, int y, int cw, int hgt) {
+    card(g, x0, y, cw, hgt);
+    // left: the held key, with "hold" under it
+    int kx = x0 + S(28), ky = y + S(40);
+    drawKeycap(g, mem, L"E", kx, ky, S(52), F->onbTitle, S(52));
+    RECT hr = {kx - S(20), ky + S(60), kx + S(72), ky + S(80)}; text(mem, t("acc.hold"), hr, F->tinySemi, P.accent, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    // an arc around the key: the hold filling up
+    Pen ring(gp(P.accent), SF(2.5f)); ring.SetStartCap(LineCapRound); ring.SetEndCap(LineCapRound);
+    g.DrawArc(&ring, kx - SF(8), ky - SF(8), SF(68), SF(68), -90, 270);
+    // arrow, then the picker
+    int ax = kx + S(52) + S(22);
+    RECT ar = {ax, ky, ax + S(30), ky + S(52)}; text(mem, L"\u2192", ar, F->onbTitle, P.tertiary, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    int px = ax + S(44);
+    drawPickerMock(g, mem, accent::candidates(L'e'), px, ky - S(2), x0 + cw - S(24) - px);
+    RECT cap = {px, ky + S(60), x0 + cw - S(24), ky + S(80)}; text(mem, t("acc.hero"), cap, F->caption, P.secondary, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    RECT top = {x0 + S(28), y + S(12), x0 + cw - S(24), y + S(30)}; text(mem, t("acc.hero.title"), top, F->section, P.text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+}
+static void paintAccentLetters(Graphics& g, HDC mem, int x0, int y, int cw, int hgt) {
+    card(g, x0, y, cw, hgt);
+    static const wchar_t LETTERS[] = L"eaiouc" L"nyszld";
+    int colW = (cw - S(36)) / 2;
+    for (int i = 0; i < 12; i++) {
+        int x = x0 + S(18) + (i / 6) * colW, ry = y + S(14) + (i % 6) * S(36);
+        int kw = drawKeycap(g, mem, std::wstring(1, LETTERS[i]), x, ry, S(26), F->monoBold, S(30));
+        std::wstring forms = accent::candidates(LETTERS[i]), spaced;
+        for (size_t j = 0; j < forms.size(); j++) { if (j) spaced += L"  "; spaced += forms[j]; }
+        RECT fr = {x + kw + S(14), ry, x + colW - S(8), ry + S(26)}; text(mem, spaced, fr, F->section, P.text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    }
+}
+
 static void paintPage(HWND h) {
     useDpi(h); Paint p(h, P.bg); Graphics g(p.mem); g.SetSmoothingMode(SmoothingModeAntiAlias);
     int dy = -_scroll, cw = p.rc.right - S(PX) - S(PR), x0 = S(PX);
     RECT tr = {x0, S(26) + dy, x0 + cw, S(66) + dy}; text(p.mem, _pageTitle, tr, F->pageTitle, P.text);
     RECT sr = {x0, _subY + dy, x0 + cw, _subY + _subH + dy}; text(p.mem, _pageSub, sr, F->caption, P.secondary, DT_LEFT | DT_WORDBREAK);
     for (auto& hd : _heads) { RECT r = {x0 + S(2), hd.y + dy, x0 + cw, hd.y + S(22) + dy}; text(p.mem, hd.text, r, F->section, P.text); }
+    for (auto& a : _arts) {
+        int y = a.y + dy; if (y > p.rc.bottom || y + a.h < 0) continue;
+        if (a.kind == ART_ACCENT_HERO) paintAccentHero(g, p.mem, x0, y, cw, a.h);
+        else paintAccentLetters(g, p.mem, x0, y, cw, a.h);
+    }
     for (auto& r : _rows) {
         int y = r.y + dy; if (y > p.rc.bottom || y + r.h < 0) continue;
         card(g, x0, y, cw, r.h);
@@ -654,6 +715,12 @@ static void paintPage(HWND h) {
         RECT dr = {left, ty + th + S(2), right, ty + th + S(2) + dh};
         if (hasEmoji(r.desc)) colorText(p.mem, r.desc, dr, SF(13), r.muted ? P.tertiary : P.secondary);
         else text(p.mem, r.desc, dr, F->caption, r.muted ? P.tertiary : P.secondary, DT_LEFT | DT_WORDBREAK);
+    }
+    if (hasCtl(C_ACCTRY)) {   // the try field: a text box drawn around the borderless edit
+        RECT er; GetWindowRect(_ctl[C_ACCTRY], &er); MapWindowPoints(nullptr, h, (POINT*)&er, 2);
+        RectF box(er.left - SF(12), er.top - SF(8), (float)(er.right - er.left) + SF(24), SF(36));
+        roundRect(g, box, SF(6), gp(P.ctrl), gp(P.ctrlBorder));
+        if (GetFocus() == _ctl[C_ACCTRY]) roundRect(g, RectF(box.X + SF(1), box.GetBottom() - SF(2.5f), box.Width - SF(2), SF(2)), SF(1), gp(P.accent), Color(0, 0, 0, 0));
     }
     // a thin scroll indicator (drag it, or use the wheel)
     if (_contentH > p.rc.bottom) {
@@ -700,26 +767,23 @@ static void buildPage(bool keepScroll = true) {
     destroyChildren(_page);
     if (_tooltip) { DestroyWindow(_tooltip); _tooltip = nullptr; }
     for (auto it = _ctl.begin(); it != _ctl.end();) { if (it->first != C_SEG && it->first != C_NAV) it = _ctl.erase(it); else ++it; }
-    _rows.clear(); _heads.clear(); _tipTexts.clear();
-    static const char* SUBS[] = {"page.general", "page.auto", "page.viet", "page.emoji", "page.excluded"};
+    _rows.clear(); _heads.clear(); _arts.clear(); _tipTexts.clear();
+    static const char* SUBS[] = {"page.general", "page.auto", "page.viet", "page.accents", "page.emoji", "page.excluded"};
     _pageTitle = t(NAV[_tab].title); _pageSub = t(SUBS[_tab]);
     _subY = S(70); _subH = textHeight(F->caption, _pageSub, cardW());
     _y = _subY + _subH + S(22);
     int hk = currentHotkey();
     switch (_tab) {
-    case 1:   // Auto-switch
+    case T_AUTO:
         section(t("sec.languages"));
         toggleRow(t("auto"), t("auto.d"), C_AUTO, prefs::getInt(L"AutoSwitchByTyping", 1) != 0);
         toggleRow(t("french"), t("french.d"), C_FRENCH, frenchOn());
         toggleRow(t("pause"), t("pause.d"), C_PAUSE, prefs::getInt(L"PauseAutoAfterManual", 1) != 0);
-        section(t("sec.accents"));
-        toggleRow(t("accent"), t("accent.d"), C_ACCENT, prefs::getInt(L"AccentHold", 1) != 0);
-        dropdownRow(t("accentms"), t("accentms.d"), C_ACCENTMS, accentDelayLabels(), accentDelayIndex());
         section(t("sec.memory"));
         toggleRow(t("smart"), t("smart.d"), C_SMART, prefs::getInt(L"UseSmartSwitchKey", 1) != 0);
         toggleRow(t("site"), t("site.d"), C_SITE, prefs::getInt(L"SmartSwitchPerSite", 1) != 0);
         break;
-    case 2:   // Vietnamese typing
+    case T_VIET:
         section(t("sec.telex"));
         dropdownRow(t("style"), t("style.d"), C_STYLE, {t("style.0"), t("style.1"), t("style.2")}, std::min(2, std::max(0, prefs::getInt(L"TelexStyle", 0))));
         dropdownRow(t("mark"), t("mark.d"), C_MARK, {L"hoà, thuý", L"hòa, thúy"}, prefs::getInt(L"ModernOrthography", 1) ? 0 : 1);
@@ -728,14 +792,30 @@ static void buildPage(bool keepScroll = true) {
         toggleRow(t("restore"), t("restore.d"), C_RESTORE, prefs::getInt(L"RestoreIfInvalidWord", 1) != 0);
         toggleRow(t("teen"), t("teen.d"), C_TEEN, prefs::getInt(L"Teencode", 1) != 0);
         break;
-    case 3: {   // Emoji
+    case T_ACCENTS: {
+        _arts.push_back({_y, S(156), ART_ACCENT_HERO}); _y += S(156) + S(4);
+        section(t("sec.acc.how"));
+        addRow(t("acc.how1"), t("acc.how1.d"), 0, 0, 0);
+        addRow(t("acc.how2"), t("acc.how2.d"), 0, 0, 0);
+        addRow(t("acc.how3"), t("acc.how3.d"), 0, 0, 0);
+        section(t("sec.settings"));
+        toggleRow(t("accent"), t("accent.d"), C_ACCENT, prefs::getInt(L"AccentHold", 1) != 0);
+        dropdownRow(t("accentms"), t("accentms.d"), C_ACCENTMS, accentDelayLabels(), accentDelayIndex());
+        section(t("sec.acc.try"));
+        { POINT p = addRow(t("acc.try"), t("acc.try.d"), S(240), S(36), C_ACCTRY);
+          HWND e = makeChild(_page, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, p.x + S(12), p.y + S(8), S(240) - S(24), S(20), C_ACCTRY, F->body);
+          _ctl[C_ACCTRY] = e; }
+        section(t("sec.acc.letters"));
+        _arts.push_back({_y, S(18) + 6 * S(36) + S(10), ART_ACCENT_LETTERS}); _y += S(18) + 6 * S(36) + S(10) + S(4);
+        break; }
+    case T_EMOJI: {   // Emoji
         bool emojiOn = prefs::getInt(L"EmojiPicker", 0) != 0;
         toggleRow(t("emoji"), t("emoji.d"), C_EMOJI, emojiOn);
         HWND emojiRec = nullptr; int emojiKey = prefs::getInt(L"EmojiHotkey", 0);
         if (emojiOn) emojiRec = recorderRow(t("emojikey"), t("emojikey.d"), L"EmojiHotkey", false, emojiKey, C_EMOJIKEY);
         if (emojiRec && emojiKey == 0 && GetForegroundWindow() == _win) startRecording(emojiRec);   // first time the feature is turned on here: record right away
         break; }
-    case 4:   // Excluded apps
+    case T_EXCLUDED:
         buildExcludedRows();
         break;
     default: {   // General
@@ -779,7 +859,7 @@ static void buildMain() {
 
 static void selectTab(int i, bool save = true) {
     _tab = i; if (save) prefs::setString(L"MainWindowTab", NAV[i].id);
-    if (i == 4) lookForInstalled(true);   // look again for the installed apps each time the page opens
+    if (i == T_EXCLUDED) lookForInstalled(true);   // look again for the installed apps each time the page opens
     buildPage(false);
     HWND fo = GetFocus(); if (_nav && (!fo || fo == _win || fo == _page)) SetFocus(_nav);   // the nav keeps the focus, unless a recorder started recording
 }
@@ -850,7 +930,12 @@ static LRESULT CALLBACK pageProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PAINT: paintPage(h); return 0;
     case WM_ERASEBKGND: return 1;
-    case WM_COMMAND: return SendMessageW(_win, WM_COMMAND, wp, lp);   // the main window handles every control
+    case WM_COMMAND:
+        if (LOWORD(wp) == C_ACCTRY) { if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) InvalidateRect(h, nullptr, FALSE); return 0; }
+        return SendMessageW(_win, WM_COMMAND, wp, lp);   // the main window handles every control
+    case WM_CTLCOLOREDIT: {
+        static std::map<COLORREF, HBRUSH> brushes; HBRUSH& b = brushes[P.ctrl]; if (!b) b = CreateSolidBrush(P.ctrl);
+        SetTextColor((HDC)wp, P.text); SetBkColor((HDC)wp, P.ctrl); return (LRESULT)b; }
     case WM_MOUSEWHEEL: pageScrollTo(_scroll - GET_WHEEL_DELTA_WPARAM(wp) * S(64) / WHEEL_DELTA); return 0;
     case WM_LBUTTONDOWN: {
         RECT rc; GetClientRect(h, &rc);
@@ -966,13 +1051,13 @@ void showSettings(HINSTANCE inst, bool firstRun) {
 }
 
 // ---- onboarding (OnboardingView.swift: welcome, practice, shortcut, emoji; no Accessibility on Windows) --------
-enum OnbStep { S_WELCOME, S_PRACTICE, S_HOTKEY, S_EMOJI, S_COUNT };
+enum OnbStep { S_WELCOME, S_PRACTICE, S_HOTKEY, S_ACCENT, S_EMOJI, S_COUNT };
 static int _step = S_WELCOME;
 static const int OW = 620, OH = 560, OP = 32;
 static int ocw() { return S(OW) - 2 * S(OP); }
 static const struct { const wchar_t* keys; const wchar_t* result; } PRACTICE[3] = {
     {L"order traf suwax nhes", L"order trà sữa nhé"}, {L"meeting lucs ba giowf nhes", L"meeting lúc ba giờ nhé"}, {L"thanks, camr own nhieeuf", L"thanks, cảm ơn nhiều"}};
-static HWND _practiceEdit[3]; static bool _practiceOk[3];
+static HWND _practiceEdit[3], _accentEdit; static bool _practiceOk[3], _accentOk;
 static int _oy[8];   // y positions of the current step's painted parts
 static std::wstring normalize(const std::wstring& s) {
     std::wstring tx = s; while (!tx.empty() && tx.back() == L' ') tx.pop_back(); size_t a = tx.find_first_not_of(L' '); tx = a == std::wstring::npos ? L"" : tx.substr(a);
@@ -994,6 +1079,7 @@ static void buildOnboarding() {
     useDpi(_onbWin);
     destroyChildren(_onbWin);
     for (auto& e : _practiceEdit) e = nullptr;
+    _accentEdit = nullptr;
     int y = S(OP) + S(96), cw = ocw(), x0 = S(OP);
     bool emojiOn = prefs::getInt(L"EmojiPicker", 0) != 0; int emojiKey = prefs::getInt(L"EmojiHotkey", 0);
     switch (_step) {
@@ -1022,6 +1108,16 @@ static void buildOnboarding() {
         _oy[3] = y;   // a row: the sound
         int tw = S(28) + std::max(textWidth(F->body, t("on")), textWidth(F->body, t("off"))) + S(52);
         makeToggle(_onbWin, HAS_BEEP(currentHotkey()) != 0, x0 + cw - S(16) - tw, y + (S(52) - S(26)) / 2, tw, S(26), O_BEEP, P.bg);
+        break; }
+    case S_ACCENT: {   // BaKey: press and hold a letter for its accents
+        _oy[0] = y; y += S(32) + S(10);
+        _oy[1] = y; y += textHeight(F->body, t("onb.accent.body"), cw) + S(16);
+        _oy[2] = y; y += S(56) + S(22);   // the picture: a held key and its accents
+        _oy[3] = y;                        // try it
+        _accentEdit = makeChild(_onbWin, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, x0 + S(12), y + S(24) + S(9), cw - S(52) - S(24), S(22), O_ACCTRY, F->body);
+        _accentOk = false; y += S(24) + S(40) + S(10);
+        _oy[4] = y;                        // where to change it
+        SetFocus(_accentEdit);
         break; }
     case S_EMOJI: {
         _oy[0] = y; y += S(32) + S(10);
@@ -1124,6 +1220,19 @@ static void paintOnboarding(HWND h) {
         roundRect(g, RectF((float)x0, (float)_oy[3], (float)cw, SF(52)), SF(7), gp(P.bg), gp(P.border));
         label(t("beep"), x0 + S(16), _oy[3], S(52), P.text, F->body);
         break; }
+    case S_ACCENT: {
+        title(t("onb.accent.title"), _oy[0]);
+        para(t("onb.accent.body"), _oy[1], _oy[2] - _oy[1]);
+        int kw = drawKeycap(g, mem, L"E", x0, _oy[2] + S(6), S(44), F->onbTitle, S(44));
+        RECT ar = {x0 + kw + S(8), _oy[2], x0 + kw + S(38), _oy[2] + S(56)}; text(mem, L"\u2192", ar, F->onbTitle, P.tertiary, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        drawPickerMock(g, mem, accent::candidates(L'e'), x0 + kw + S(46), _oy[2], cw - kw - S(46));
+        label(t("onb.accent.try"), x0, _oy[3], S(22), P.secondary, F->caption);
+        RectF box((float)x0, (float)(_oy[3] + S(24)), (float)(cw - S(40)), SF(40));
+        roundRect(g, box, SF(6), gp(P.ctrl), gp(_accentOk ? P.green : P.ctrlBorder));
+        if (_accentEdit && GetFocus() == _accentEdit) roundRect(g, RectF(box.X + SF(1), box.GetBottom() - SF(2.5f), box.Width - SF(2), SF(2)), SF(1), gp(P.accent), Color(0, 0, 0, 0));
+        drawCheck(g, (float)(right - S(24)), (float)(_oy[3] + S(24) + S(9)), _accentOk);
+        RECT wr = {x0, _oy[4], right, _oy[4] + S(36)}; text(mem, prefs::getInt(L"AccentHold", 1) ? t("onb.accent.where") : t("onb.accent.off"), wr, F->caption, P.secondary, DT_LEFT | DT_WORDBREAK);
+        break; }
     case S_EMOJI: {
         int tw = title(t("emoji"), _oy[0]);
         label(t("onb.optional"), x0 + tw + S(10), _oy[0] + S(4), S(28), P.secondary, F->caption);
@@ -1145,6 +1254,14 @@ static LRESULT CALLBACK onbProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND: return 1;
     case WM_COMMAND: {
         int id = LOWORD(wp); HWND c = (HWND)lp;
+        if (id == O_ACCTRY) {   // done once an accented form was picked (é, or any other)
+            if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) { InvalidateRect(h, nullptr, FALSE); return 0; }
+            if (HIWORD(wp) != EN_CHANGE) return 0;
+            wchar_t buf[256]; GetWindowTextW(c, buf, 256); bool ok = false;
+            for (wchar_t* q = buf; *q; q++) if (*q >= 0xC0) ok = true;
+            if (ok != _accentOk) { _accentOk = ok; InvalidateRect(h, nullptr, FALSE); }
+            return 0;
+        }
         if (id >= O_EDIT && id < O_EDIT + 3) {
             if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) { InvalidateRect(h, nullptr, FALSE); return 0; }
             if (HIWORD(wp) != EN_CHANGE) return 0;
@@ -1512,7 +1629,7 @@ void captureShots(HINSTANCE inst, const std::wstring& dir) {
     _inst = inst; initLook(); registerClasses(inst);
     CreateDirectoryW(dir.c_str(), nullptr);
     static const wchar_t* LANGS[] = {L"vi", L"en", L"fr"};
-    static const wchar_t* STEPS[] = {L"welcome", L"practice", L"shortcut", L"emoji"};
+    static const wchar_t* STEPS[] = {L"welcome", L"practice", L"shortcut", L"accents", L"emoji"};
     for (int theme = 0; theme < 2; theme++) {
         _themeOverride = theme; loadPalette();
         for (int lg = 0; lg < 3; lg++) {
@@ -1521,8 +1638,8 @@ void captureShots(HINSTANCE inst, const std::wstring& dir) {
             std::wstring pre = dir + L"\\" + LANGS[lg] + (theme ? L"-dark-" : L"-");
             openMain(inst, 0, false); ShowWindow(_win, SW_SHOWNOACTIVATE); pump(300);
             for (int tab = 0; tab < NAV_COUNT; tab++) {
-                if (tab == 3) { prefs::setInt(L"EmojiPicker", 1); prefs::setInt(L"EmojiHotkey", 0x20E | 0x300); }   // the emoji page with its shortcut row
-                SetWindowLongPtrW(_nav, GWLP_USERDATA, tab); selectTab(tab, false); pump(tab == 4 ? 1500 : 200);
+                if (tab == T_EMOJI) { prefs::setInt(L"EmojiPicker", 1); prefs::setInt(L"EmojiHotkey", 0x20E | 0x300); }   // the emoji page with its shortcut row
+                SetWindowLongPtrW(_nav, GWLP_USERDATA, tab); selectTab(tab, false); pump(tab == T_EXCLUDED ? 1500 : 200);
                 snap(_win, pre + L"main-" + NAV[tab].id + L".png");
             }
             DestroyWindow(_win);
