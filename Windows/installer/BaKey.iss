@@ -3,7 +3,7 @@
 ;
 ; Look: three screens (Welcome, Installing, Ready) drawn like BaKey's own guide window. Each page gets a background image
 ; from art\ (logo, step bar, cards, keycaps: everything that needs no translation, drawn by art\make_art.py) and the
-; translated text goes on top as transparent labels. Positions are in design units of a 646 x 540 window, the same
+; translated text goes on top as transparent labels. Positions are in design units of a 646 x 500 window, the same
 ; numbers as art\make_art.py: change both together. Light and dark follow Windows. Languages: French, English,
 ; Vietnamese, chosen from the Windows display language.
 ;
@@ -56,7 +56,7 @@ CloseApplicationsFilter=BaKey.exe
 RestartApplications=no
 ; look
 WizardStyle=modern dynamic windows11 hidebevels
-WizardSizePercent=130,150
+WizardSizePercent=130,139
 WizardKeepAspectRatio=no
 WizardBackColor=#FFFFFF
 WizardBackColorDynamicDark=#202022
@@ -146,6 +146,15 @@ vi.FooterNote=Chỉ cho tài khoản của bạn, không cần quyền quản tr
 fr.FooterKeep=Vos réglages et raccourcis sont conservés.
 en.FooterKeep=Your settings and shortcuts are kept.
 vi.FooterKeep=Cài đặt và lối tắt của bạn được giữ nguyên.
+fr.ReinstallTitle=Réinstaller BaKey
+en.ReinstallTitle=Reinstall BaKey
+vi.ReinstallTitle=Cài lại BaKey
+fr.ReinstallText=BaKey %1 est déjà installé. Le réinstaller remet ses fichiers en place ; vos réglages restent tels quels.
+en.ReinstallText=BaKey %1 is already installed. Reinstalling puts its files back in place; your settings stay as they are.
+vi.ReinstallText=BaKey %1 đã được cài. Cài lại sẽ khôi phục các tệp của ứng dụng; cài đặt của bạn được giữ nguyên.
+fr.ReinstallButton=&Réinstaller
+en.ReinstallButton=&Reinstall
+vi.ReinstallButton=&Cài lại
 fr.UpdateButton=&Mettre à jour
 en.UpdateButton=&Update
 vi.UpdateButton=&Cập nhật
@@ -218,10 +227,10 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM BaKey.exe /F"; Flags: runhidden
 const
   // design units, as in art\make_art.py
   DW = 646;
-  DH = 540;
+  DH = 500;
   MARGIN = 28;
   BODY_W = 590;
-  FOOTER_Y = 476;
+  FOOTER_Y = 440;
   NOTEBOOK_Y = 196;       // inner pages (Preparing, Installing) start here
   TRACK_Y = 330;          // progress track on the Installing page
   BRAND_LIGHT = $E5464F;  // TColor is $BBGGRR: #4F46E5
@@ -232,7 +241,7 @@ const
   MUTED_DARK = $BEB4B0;
 
 var
-  Dark, Upgrade: Boolean;
+  Dark, Upgrade, Reinstall: Boolean;
   PrevVersion: String;
   Ink, Muted, Brand: TColor;
   AutostartCheck, DesktopCheck, LaunchCheck: TNewCheckBox;
@@ -343,7 +352,11 @@ var
 begin
   P := WizardForm.WelcomePage;
   AddHeader(P, 1);
-  if Upgrade then begin
+  if Reinstall then begin
+    WelcomeTitle := AddText(P, 0, 0, MARGIN, 126, BODY_W, 22, True, Ink, CustomMessage('ReinstallTitle'));
+    WelcomeText := AddText(P, 0, 0, MARGIN, 162, BODY_W, 13, False, Muted,
+      FmtMessage(CustomMessage('ReinstallText'), ['{#Version}']));
+  end else if Upgrade then begin
     WelcomeTitle := AddText(P, 0, 0, MARGIN, 126, BODY_W, 22, True, Ink, CustomMessage('UpdateTitle'));
     WelcomeText := AddText(P, 0, 0, MARGIN, 162, BODY_W, 13, False, Muted,
       FmtMessage(CustomMessage('UpdateText'), [PrevVersion, '{#Version}']));
@@ -420,8 +433,8 @@ var
 begin
   W := WizardForm;
   W.BackButton.Visible := False;
-  W.NextButton.SetBounds(SX(498), SY(490), SX(120), SY(32));
-  W.CancelButton.SetBounds(SX(386), SY(490), SX(104), SY(32));
+  W.NextButton.SetBounds(SX(498), SY(FOOTER_Y + 14), SX(120), SY(32));
+  W.CancelButton.SetBounds(SX(386), SY(FOOTER_Y + 14), SX(104), SY(32));
 end;
 
 // ---------- Setup events ----------
@@ -429,6 +442,7 @@ end;
 function InitializeSetup: Boolean;
 begin
   Upgrade := RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', PrevVersion) and (PrevVersion <> '');
+  Reinstall := Upgrade and (PrevVersion = '{#Version}');
   Result := True;
 end;
 
@@ -464,7 +478,7 @@ begin
   W.FilenameLabel.Visible := False;
   W.ProgressGauge.Visible := False;
 
-  FooterText := AddText(W, 0, 0, MARGIN, 498, 340, 12, False, Muted, '');
+  FooterText := AddText(W, 0, 0, MARGIN, FOOTER_Y + 22, 340, 12, False, Muted, '');
   BuildWelcome;
   BuildInner;
   BuildFinished;
@@ -474,13 +488,18 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 begin
   LayoutButtons;
+  // focus on the main button, not on the first option (no dotted focus frame around it)
+  if WizardForm.NextButton.CanFocus then WizardForm.ActiveControl := WizardForm.NextButton;
   FooterText.Visible := CurPageID = wpWelcome;
   if Upgrade then FooterText.Caption := CustomMessage('FooterKeep') else FooterText.Caption := CustomMessage('FooterNote');
   case CurPageID of
     wpWelcome:
       begin
         ShowBackground('welcome');
-        if Upgrade then WizardForm.NextButton.Caption := CustomMessage('UpdateButton');
+        // no "Ready to install" page: this button starts the installation
+        if Reinstall then WizardForm.NextButton.Caption := CustomMessage('ReinstallButton')
+        else if Upgrade then WizardForm.NextButton.Caption := CustomMessage('UpdateButton')
+        else WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
       end;
     wpInstalling:
       begin

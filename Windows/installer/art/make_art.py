@@ -4,7 +4,7 @@
 The installer (Inno Setup 7, ../BaKey.iss) paints one of these images behind each page with WizardSetBackImage and puts
 its translated text on top as transparent labels. So the images hold only what needs no translation: the logo and
 wordmark, the step bar, the cards, the icons, the keycaps and the progress track. Every position is in design units of a
-646 x 540 window (the wizard's client area at 100 % DPI, WizardSizePercent=130,150); the [Code] section of BaKey.iss uses
+646 x 500 window (the wizard's client area at 100 % DPI, WizardSizePercent=130,139); the [Code] section of BaKey.iss uses
 the same numbers, so change both together.
 
     python3 Windows/installer/art/make_art.py      (needs Pillow; uses Inter if installed, else DejaVu Sans)
@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-DW, DH = 646, 540          # design units (= pixels at 100 % DPI)
+DW, DH = 646, 500          # design units (= pixels at 100 % DPI)
 SS = 3                     # supersampling for smooth edges
 
 # Brand colors (design/BRAND.md) and the app's own window palette (Windows/App/Settings.cpp)
@@ -34,7 +34,7 @@ THEMES = {
 M = 28                                  # side margin
 LOGO = (28, 22, 44)                     # x, y, size
 STEP_Y, STEP_H, STEP_GAP = 86, 4, 8     # step bar
-FOOTER_Y = 476                          # line above the buttons
+FOOTER_Y = 440                          # line above the buttons
 WELCOME_CARD = (28, 210, 618, 352)      # three rows of 42 from y=220
 WELCOME_ROWS = [220, 262, 304]
 INSTALL_KEYS_Y = 216                    # VI / EN / FR keycaps

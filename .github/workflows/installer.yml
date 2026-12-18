@@ -32,10 +32,12 @@ jobs:
           if ($code) { $out | Select-Object -Last 15 | ForEach-Object { "::error::$_" }; exit 1 }
           & $env:ISCC /Q /DVersion=1.1.0 /DArch=x64 "/DSrc=$src" /DShots /FBaKey-shots Windows/installer/BaKey.iss
           if ($LASTEXITCODE) { exit 1 }
+          & $env:ISCC /Q /DVersion=1.0.34 /DArch=x64 "/DSrc=$src" /FBaKey-old Windows/installer/BaKey.iss
+          if ($LASTEXITCODE) { exit 1 }
         shell: pwsh
       - name: Screenshots
         if: github.event_name != 'pull_request'
-        run: Windows/installer/shots.ps1 -Setup Windows/installer/out/BaKey-shots.exe -Out shots
+        run: Windows/installer/shots.ps1 -Setup Windows/installer/out/BaKey-shots.exe -OldSetup Windows/installer/out/BaKey-old.exe -Out shots
         shell: pwsh
       - name: Push to claude/installer-shots
         if: github.event_name != 'pull_request'

@@ -1,9 +1,10 @@
 # Screenshots of every installer screen, for reviewing the installer's look without a Windows machine at hand.
 # Used by .github/workflows/installer.yml with a Setup built with /DShots (which holds the Installing page for a moment).
-#   shots.ps1 -Setup out\BaKey-1.1.0-x64-Setup.exe -Out shots
-# For each case: a fresh install (Welcome, Installing, Ready), then the same Setup again over it (the update screens).
+#   shots.ps1 -Setup out\BaKey-shots.exe -OldSetup out\BaKey-old.exe -Out shots
+# For each case: a fresh install (Welcome, Installing, Ready); for some, an update over an older version installed silently
+# (the update screens) and the same version again (the reinstall screen).
 # Files: <lang>-<theme>-<n>-<screen>.png
-param([Parameter(Mandatory)] [string] $Setup, [Parameter(Mandatory)] [string] $Out)
+param([Parameter(Mandatory)] [string] $Setup, [Parameter(Mandatory)] [string] $OldSetup, [Parameter(Mandatory)] [string] $Out)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
 Add-Type -AssemblyName System.Drawing
@@ -71,11 +72,12 @@ function Remove-BaKey {
     if (Test-Path $u) { Start-Process $u -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait; Start-Sleep 2 }
 }
 
-function Run-Setup([string] $lang, [string] $prefix, [bool] $full) {
+function Run-Setup([string] $lang, [string] $prefix, [bool] $full, [bool] $welcomeOnly = $false) {
     $p = Start-Process -FilePath $Setup -ArgumentList "/LANG=$lang" -PassThru
     $h = Wait-Wizard
     Start-Sleep -Milliseconds 1500
     Shot $h "$prefix-1-welcome"
+    if ($welcomeOnly) { $p.Kill(); Start-Sleep 2; return }
     Next $h
     if ($full) { Start-Sleep -Milliseconds 1200; Shot $h "$prefix-2-installing" }
     Start-Sleep -Seconds 5
@@ -99,7 +101,12 @@ foreach ($case in @(@('fr', $false, $true), @('fr', $true, $true), @('en', $fals
     Set-Theme $dark
     Remove-BaKey
     Run-Setup $lang "$lang-$theme" $full
-    if ($full) { Run-Setup $lang "$lang-$theme-update" $false }
+    if ($full) {
+        Run-Setup $lang "$lang-$theme-reinstall" $false $true
+        Remove-BaKey
+        Start-Process $OldSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+        Run-Setup $lang "$lang-$theme-update" $false
+    }
 }
 Set-Theme $false
 Remove-BaKey
