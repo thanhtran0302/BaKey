@@ -76,14 +76,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Installers (Inno Setup) and portable zips
+      - name: Installers (Inno Setup 6.7+) and portable zips
         env:
           VERSION: ${{ inputs.version }}
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
+          $iscc = & Windows/installer/install-inno.ps1
           foreach ($arch in @('x64', 'arm64')) {
             $src = (Resolve-Path "artifacts/BaKey-$arch").Path
-            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" "/DArch=$arch" "/DSrc=$src" Windows/installer/BaKey.iss
+            & $iscc "/DVersion=$env:VERSION" "/DArch=$arch" "/DSrc=$src" Windows/installer/BaKey.iss
             if ($LASTEXITCODE) { exit 1 }
             Move-Item "Windows/installer/out/BaKey-$env:VERSION-$arch-Setup.exe" dist/
             Compress-Archive -Path "$src/BaKey.exe" -DestinationPath "dist/BaKey-$env:VERSION-$arch-portable.zip"

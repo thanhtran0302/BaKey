@@ -1,0 +1,56 @@
+name: installer
+# Builds the Windows installer (Windows/installer/BaKey.iss) and screenshots every screen in French, English and
+# Vietnamese, light and dark (Windows/installer/shots.ps1). Pushed as one commit to the `claude/installer-shots` branch so
+# a review can look at them without downloading an artifact. The installer holds a stand-in BaKey.exe: the app itself
+# is built by the other workflows.
+on:
+  push:
+    branches: ['claude/**', '!claude/installer-shots', '!claude/ui-shots']
+    paths: [Windows/installer/**, .github/workflows/installer.yml]
+  pull_request:
+    paths: [Windows/installer/**, .github/workflows/installer.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inno Setup
+        run: |
+          $iscc = & Windows/installer/install-inno.ps1
+          "ISCC=$iscc" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+        shell: pwsh
+      - name: Compile (release settings and screenshot build)
+        run: |
+          New-Item -ItemType Directory -Force stand-in | Out-Null
+          Copy-Item "$env:WINDIR\System32\hostname.exe" stand-in/BaKey.exe
+          $src = (Resolve-Path stand-in).Path
+          $out = & $env:ISCC /DVersion=1.1.0 /DArch=x64 "/DSrc=$src" Windows/installer/BaKey.iss 2>&1; $code = $LASTEXITCODE
+          $out | ForEach-Object { if ("$_" -match '^(Error|Warning)') { "::warning::$_" } else { "$_" } }
+          if ($code) { $out | Select-Object -Last 15 | ForEach-Object { "::error::$_" }; exit 1 }
+          & $env:ISCC /Q /DVersion=1.1.0 /DArch=x64 "/DSrc=$src" /DShots /FBaKey-shots Windows/installer/BaKey.iss
+          if ($LASTEXITCODE) { exit 1 }
+          & $env:ISCC /Q /DVersion=1.0.34 /DArch=x64 "/DSrc=$src" /FBaKey-old Windows/installer/BaKey.iss
+          if ($LASTEXITCODE) { exit 1 }
+        shell: pwsh
+      - name: Screenshots
+        if: github.event_name != 'pull_request'
+        run: Windows/installer/shots.ps1 -Setup Windows/installer/out/BaKey-shots.exe -OldSetup Windows/installer/out/BaKey-old.exe -Out shots
+        shell: pwsh
+      - name: Push to claude/installer-shots
+        if: github.event_name != 'pull_request'
+        run: |
+          Set-Location shots
+          "Installer screenshots of $env:GITHUB_SHA ($env:GITHUB_REF_NAME)" | Out-File -Encoding utf8 README.md
+          git init -q
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -b claude/installer-shots
+          git add .
+          git commit -q -m "Installer screenshots for $env:GITHUB_SHA"
+          git push -f "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY" HEAD:claude/installer-shots
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
