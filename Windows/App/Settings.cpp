@@ -949,7 +949,7 @@ static void buildPage(bool keepScroll) {
         dropdownRow(t("uilang"), t("uilang.d"), C_UILANG, {t("uilang.auto"), L"Tiếng Việt", L"English", L"Français"}, i18n::setting());
         section(t("sec.sync"));
         buttonRow(t("sync"), syncDescription(), C_SYNC, sync::folder().empty() ? t("sync.choose") : t("sync.stop"));
-        buttonRow(t("export"), f("export.d", {std::to_wstring(shortcuts::all().size())}), C_EXPORT, t("btn.export"));
+        buttonRow(t("export"), t("export.d"), C_EXPORT, t("btn.export"));
         buttonRow(t("import"), t("import.d"), C_IMPORT, t("btn.import"));
         section(t("sec.app"));
         toggleRow(t("login"), t("login.d"), C_LOGIN, prefs::launchAtLogin());
