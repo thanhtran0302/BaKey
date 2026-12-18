@@ -5,6 +5,7 @@
 #include <windowsx.h>
 #include <vector>
 #include <algorithm>
+#include <objidl.h>   // IStream, which WIN32_LEAN_AND_MEAN leaves out and gdiplus.h needs
 namespace Gdiplus { using std::min; using std::max; }
 #include <gdiplus.h>
 #include "Core.h"
