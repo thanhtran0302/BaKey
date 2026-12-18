@@ -1,0 +1,48 @@
+# BaKey : anglais, français et vietnamien en même temps
+
+BaKey est un fork de [Vikey](https://github.com/tonyminibot/Vikey) (Tony Dinh, GPL-3.0, lui-même basé sur OpenKey).
+Vikey bascule tout seul entre le vietnamien (Telex) et l'anglais. BaKey ajoute le français.
+
+## L'idée
+
+Pour le clavier, le français et l'anglais se comportent de la même façon : les touches tapées restent telles quelles.
+Seul le vietnamien passe par Telex. BaKey garde donc les deux modes de Vikey (Telex activé ou non), et le moteur
+connaît maintenant deux langues « non vietnamiennes » au lieu d'une :
+
+- **Dictionnaire français** (`Engine/FrenchData.h`, généré par `Tools/autoswitch/build_french.py` depuis
+  `fr_50k.txt`, la même source OpenSubtitles que la liste anglaise de Vikey). Un mot français tapé en mode vietnamien
+  est remis tel quel, comme un mot anglais : `dans` reste `dans` et ne devient pas `dán`.
+- **Lettres accentuées** : une lettre que Telex ne produit jamais (é, è, ç, ï, ô... venant d'une touche morte) indique
+  que le mot est français. Les touches que Telex avait transformées sont remises (`vAutoSwitchForeignLetter`,
+  `VikeyDriver::pressAccented`), et la bascule passe hors du vietnamien.
+- **Touches mortes US-International (Windows)** : `Windows/App/Core.cpp` compose lui-même ' ` ^ " ~ + lettre, sinon
+  Windows et Telex se battent (« très » devenait « tré »). ' puis espace donne l'apostrophe, comme d'habitude.
+- **Contexte** : un mot que seul le français connaît (`amis`, `jours`, `oui`) corrige les mots ambigus juste avant
+  (`Nó amis` → `Nos amis`, `Dán trói jours` → `Dans trois jours`). Après de l'anglais, ou quand la syllabe
+  vietnamienne est courante, le vietnamien garde la priorité (`crypto nos volatile` → `crypto nó volatile`).
+- Les claviers français (AZERTY) ne désactivent plus BaKey (Windows et Mac).
+
+Tout est derrière `vFrench` (préférence `French`, activée par défaut dans l'app). Quand il est à 0, le moteur se
+comporte exactement comme Vikey : `Tools/autoswitch/check.sh` passe sans aucun changement.
+
+## Mesures (18/12/2026)
+
+`Tools/autoswitch/trilingual/run.sh` tape 100 messages mélangés FR/VI/EN (`mixed_fr_vi_en.txt`, écrits à la main
+pour ce test, donc encore petits) comme sur un clavier US-International :
+
+| | mots faux |
+|---|---|
+| Vikey (français désactivé) | 61 / 888 (6,9 %), presque tous des mots français transformés : dans → dán, est → ét, mais → mái |
+| BaKey (français activé) | 4 / 888 (0,5 %) |
+
+Coût sur les corpus de Vikey (vietnamien et anglais, sans français), avec `EXTRA="-DAS_FRENCH_DEFAULT=1" check.sh` :
+241/241 règles passent. Changements manuels : 57 → 59 (chat), 70 → 78 (chat avec fautes), 109 → 111 (synthétique).
+Syllabes vietnamiennes rares tapées seules et désormais lues en français : chè/chef, bói/bois, sỏi/soir, mủ/mur...
+
+## À faire
+
+- Paires de mots françaises (comme `BigramData.h` pour l'anglais) pour trancher `mais`/`mái` et `chef`/`chè` par le
+  contexte. Il faut un corpus de texte français courant.
+- Mac : composer les touches mortes dans l'event tap (Windows seulement pour l'instant).
+- Tester l'app Windows en vrai (le code compile, mais il n'a pas encore tourné sur une machine).
+- Une option dans les réglages, et le nom BaKey dans l'app.

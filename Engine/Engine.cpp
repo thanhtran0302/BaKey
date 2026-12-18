@@ -12,6 +12,7 @@
 #include <cmath>
 #include <list>
 #include "AutoSwitchData.h"
+#include "FrenchData.h"
 #include "EnglishFormsData.h"
 #include "BigramData.h"
 #include <string>
@@ -168,6 +169,10 @@ Byte _spellingEndIndex = 0;
  *  z / dz for d ("zui zẻ", "zô", "dzô"), the open rimes "ie" ("bíe") and "oy" ("gòy"), and k after i or ư ("thík",
  *  "ừk"). Idea from VietTelex (MIT). "wá" isn't possible in Telex: w is ư. */
 int vTeencode = 1;   //on by default (Tony, 2026-10-31)
+#ifndef AS_FRENCH_DEFAULT
+#define AS_FRENCH_DEFAULT 0
+#endif
+int vFrench = AS_FRENCH_DEFAULT;      //trilingual fork: French counts as a second not-Vietnamese language next to English
 int vTelexStyle = 0;  //Telex (D56); 1 and 2 are the Simple Telex styles from OpenKey
 #include "TeencodeData.h"
 static bool _teenRule = false;   //this word is valid only by a teencode rule: kept at its end only if it's a known word
@@ -1315,9 +1320,11 @@ struct AsWord {
     int shownCount;
     int en, vn;             //scores of the raw keys as English and of the Vietnamese reading
     bool lookbackOk;        //could follow a switch to English
+    bool frLookbackOk;      //trilingual fork: could follow a switch to French (its French reading counts)
     bool same;              //looks the same in both modes (nothing to fix)
 };
 static AsWord _asPrev[AS_LOOKBACK_WORDS];
+static bool _asSwitchFrench = false;   //trilingual fork: the word switching away from Vietnamese reads French, not English
 static int _asPrevCount = 0;
 static Uint32 _asConverted[MAX_BUFF]; static int _asConvertedN = 0;   //the word auto switch just put in Vietnamese
 //D69: the keys of that word, so the same word typed again right after it stays Vietnamese ("hí hí hí")
@@ -1392,9 +1399,21 @@ static int asEnglishForm(const char* word) {
     return AS_MISSING;
 }
 
-static inline int asEnglishScore(const char* word) {
+/** Trilingual fork: a French word (letters as typed on a US keyboard, accents left out) with its frequency score. */
+static inline int asFrenchLookup(const char* word) {
+    return asLookup(kAutoSwitchFrWords, kAutoSwitchFrOffsets, kAutoSwitchFrScores, kAutoSwitchFrCount, word);
+}
+
+static inline int asEnglishOnlyScore(const char* word) {
     int s = asEnglishLookup(word);
     return s != AS_MISSING ? s : asEnglishForm(word);
+}
+
+/** The "not Vietnamese" score of the keys: English, and French too when vFrench is on (the more common reading). */
+static inline int asEnglishScore(const char* word) {
+    int s = asEnglishOnlyScore(word);
+    if (vFrench) { int f = asFrenchLookup(word); if (f > s) s = f; }
+    return s;
 }
 
 /** Normalized key of the word in TypingWord; transformed = it has a tone, ^, w-horn/breve or đ. */
@@ -1623,7 +1642,7 @@ static void asRememberWord() {
     if (!asEnabled()) return;
     asInitLetters();
     AsWord w;
-    w.lookbackOk = false;
+    w.lookbackOk = false; w.frLookbackOk = false;
     w.same = false;
     w.rawCount = _stateIndex;
     w.shownCount = _index;
@@ -1635,12 +1654,15 @@ static void asRememberWord() {
     bool transformed;
     w.en = w.vn = AS_MISSING;
     if (_asWordStartOk && _stateIndex >= _index && asWordKey(word, transformed) && asRawWord(KeyStates, _stateIndex, raw)) {
-        w.en = asEnglishScore(raw);
+        w.en = asEnglishOnlyScore(raw);   //English alone: Vikey's rules stay as they are with French on
+        int fr = vFrench ? asEnglishScore(raw) : w.en;
         if (transformed) {        //ambiguous: a real word both ways, and English not much rarer
             w.vn = asVietnameseScore(word);
             w.lookbackOk = w.en != AS_MISSING && w.vn != AS_MISSING && w.en >= w.vn - AS_LOOKBACK_MARGIN;
+            w.frLookbackOk = fr != AS_MISSING && w.vn != AS_MISSING && fr >= w.vn - AS_LOOKBACK_MARGIN;
         } else {                  //looks the same in both modes: look-back passes through English-only words ("makes")
             w.lookbackOk = w.en != AS_MISSING && asVietnameseScore(raw) == AS_MISSING;
+            w.frLookbackOk = fr != AS_MISSING && asVietnameseScore(raw) == AS_MISSING;
             w.same = true;
         }
     }
@@ -1753,7 +1775,21 @@ static bool asShouldRestoreToEnglishCore(bool& literalOnly) {
 #if AS_PLAIN_AFTER_AMBIGUOUS
         //An English-only word that looks the same in both modes ("makes") right after an ambiguous word that
         //stayed Vietnamese ("thí" = this): together they are English. Switch now and fix the earlier word.
-        if (_asPrevCount < 1 || !_asPrev[0].lookbackOk || _asPrev[0].same) return false;
+        if (_asPrevCount < 1 || _asPrev[0].same) return false;
+#ifndef AS_FR_PLAIN_MIN
+#define AS_FR_PLAIN_MIN 15    //trilingual fork: a French-only word this common (~30 per million) after an ambiguous one
+#endif
+        //Trilingual fork: a word only French has, unchanged by Telex ("amis", "jours"), right after words that read
+        //French too ("Nó" = nos, "Dán trói" = dans trois): together they are French. Switch now and fix the earlier words.
+        //lowercase only: a capitalised word mid-sentence is a name ("bên Momo")
+        bool lower = true; for (int x = 0; x < _stateIndex; x++) if (KeyStates[x] & CAPS_MASK) lower = false;
+        if (vFrench && lower && _asPrev[0].frLookbackOk && asRawWord(KeyStates, _stateIndex, raw)) {
+            int fr = asFrenchLookup(raw), en = asEnglishLookup(raw);
+            //"amis", "oui" are in the English list too, ten times rarer there ("me", "on" are not French-only)
+            int vn = asVietnameseScore(raw);   //"oui" is a rare Vietnamese spelling too
+            if (fr >= AS_FR_PLAIN_MIN && (vn == AS_MISSING || vn + AS_PREFER <= fr) && (en == AS_MISSING || en + AS_PREFER <= fr)) { _asSwitchFrench = true; return true; }
+        }
+        if (!_asPrev[0].lookbackOk) return false;
         if (_asPrev[0].en < _asPrev[0].vn + AS_PLAIN_MARGIN) return false;   //the earlier word must lean English
         if (!asRawWord(KeyStates, _stateIndex, raw)) return false;
         return asEnglishScore(raw) != AS_MISSING && asVietnameseScore(raw) == AS_MISSING;
@@ -1763,6 +1799,8 @@ static bool asShouldRestoreToEnglishCore(bool& literalOnly) {
     }
     if (!asRawWord(KeyStates, _stateIndex, raw)) return false;
     int en = asEnglishScore(raw);
+    //trilingual fork: a capitalised word mid-sentence that only French subtitles know is a name ("bên Momo"): unknown
+    if (vFrench && _asPrevCount >= 1 && (KeyStates[0] & CAPS_MASK) && en != asEnglishOnlyScore(raw)) en = asEnglishOnlyScore(raw);
     int vn = asVietnameseScore(word);
     //a capitalised word mid-sentence (D37): which capitalised reading real text uses
     if (_asCapMid && vn != AS_MISSING && _asPrevCount >= 1 && asCapitalisedOnly(KeyStates, _stateIndex)) {   //names need not be English words (Los, Las)
@@ -1862,7 +1900,13 @@ static bool asShouldRestoreToEnglishCore(bool& literalOnly) {
  *  Telex undid on the way too ("deepseek", not "deepsek"); a known English word without them stays. */
 static bool asShouldRestoreToEnglish(bool& literalOnly) {
     literalOnly = false;
+    _asSwitchFrench = false;
     if (!asShouldRestoreToEnglishCore(literalOnly)) return false;
+    //trilingual fork: the keys read French rather than English ("trois jours"): earlier words may follow by their French reading
+    if (vFrench && !_asSwitchFrench) {
+        char raw[AS_KEY_LEN];
+        if (asRawWord(KeyStates, _stateIndex, raw)) { int f = asFrenchLookup(raw); _asSwitchFrench = f != AS_MISSING && f > asEnglishOnlyScore(raw); }
+    }
     if (_asDropN > 0 && _stateIndex >= 3 && _stateIndex + _asDropN < MAX_BUFF - 1) {
         char raw[AS_KEY_LEN];
         Uint32 full[MAX_BUFF];
@@ -1909,7 +1953,7 @@ static void asRestoreToEnglish(const int& handleCode, bool literalOnly) {
     //words before ("bên ASL", "của USA" stay Vietnamese: Tony, D42)
     int back = 0, newCount = _stateIndex, deleteCount = _index;
     bool acronym = !asFewCapitals(KeyStates, _stateIndex);
-    while (!literalOnly && !acronym && back < _asPrevCount && _asPrev[back].lookbackOk &&
+    while (!literalOnly && !acronym && back < _asPrevCount && (_asSwitchFrench ? _asPrev[back].frLookbackOk : _asPrev[back].lookbackOk) &&
            newCount + _asPrev[back].rawCount + 1 < MAX_BUFF && deleteCount + _asPrev[back].shownCount + 1 < MAX_BUFF) {
         newCount += _asPrev[back].rawCount + 1;
         deleteCount += _asPrev[back].shownCount + 1;
@@ -1943,6 +1987,19 @@ static void asRestoreToEnglish(const int& handleCode, bool literalOnly) {
     _index = _stateIndex;
     _asPrevCount = 0;
     vAutoSwitchRequest = 0;
+}
+
+bool vAutoSwitchForeignLetter() {
+    HookState.code = vDoNothing; HookState.backspaceCount = 0; HookState.newCharCount = 0;
+    if (_stateIndex <= 0 || _stateIndex >= MAX_BUFF || _statesLost) return false;
+    bool changed = _index != _stateIndex;
+    for (int x = 0; !changed && x < _index; x++)
+        if ((TypingWord[x] & (MARK_MASK | TONE_MASK | TONEW_MASK)) || (TypingWord[x] & CHAR_MASK) != (KeyStates[x] & CHAR_MASK)) changed = true;
+    if (!changed) return false;
+    _asPrevCount = 0;
+    asRestoreToEnglish(vRestore, true);
+    vAutoSwitchRequest = -1;
+    return true;
 }
 
 /** Break keys that end a word for auto switch (not arrows, tab, esc, mouse or shortcuts).
@@ -2060,12 +2117,23 @@ bool vAutoSwitchCheckEnglishWord(const Uint32* keys, const int& count,
     bool allCaps = true;
     for (int x = 0; x < count; x++) if (!(keys[x] & CAPS_MASK)) allCaps = false;
     if (!asFewCapitals(keys, count) && !allCaps) return false;
-    int en = asEnglishScore(raw);
-
+    int en = asEnglishOnlyScore(raw);
     Uint32 result[MAX_BUFF];
     int resultCount;
     Uint32 states[MAX_BUFF];   //the engine's own form of the result, for Backspace after the switch
     int vn = asReplay(keys, count, result, resultCount, NULL, states);
+    //trilingual fork: the French reading keeps a word as typed when the Vietnamese one is rare ("est" not "ét"), or
+    //inside French ("que nos amis"); after English or at the start a common syllable wins ("crypto nos volatile" -> nó)
+    if (vFrench) {
+        int f = asFrenchLookup(raw);
+        bool inFrench = false;
+        char praw[AS_KEY_LEN];
+        if (f > en && previousN >= 1 && previousCounts[0] >= 1 && asRawWord(previous[0], previousCounts[0], praw)) {
+            int pf = asFrenchLookup(praw), pe = asEnglishOnlyScore(praw);
+            inFrench = pf != AS_MISSING && (pe == AS_MISSING || pf > pe);
+        }
+        if (f > en && (inFrench || vn == AS_MISSING || vn < AS_VN_FLOOR)) en = f;
+    }
     //word pairs (D30): "cho con bus" -> bú, "the bus" stays
     int pairVote = 0;
     if ((_asBigramWeight > 0 || _asTrigrams) && en != AS_MISSING && vn != AS_MISSING && previousN >= 1 && previousCounts[0] >= 1) {

@@ -350,7 +350,7 @@ std::wstring frontAppDisplayName() {
 static void updateOtherInputLanguage() {
     HWND w = GetForegroundWindow(); DWORD tid = GetWindowThreadProcessId(w, nullptr);
     HKL hkl = GetKeyboardLayout(tid); LANGID lang = LOWORD((DWORD_PTR)hkl); WORD primary = PRIMARYLANGID(lang);
-    _otherInputLanguage = !(primary == LANG_ENGLISH || primary == LANG_VIETNAMESE || primary == LANG_NEUTRAL);
+    _otherInputLanguage = !(primary == LANG_ENGLISH || primary == LANG_VIETNAMESE || primary == LANG_NEUTRAL || (vFrench && primary == LANG_FRENCH));
 }
 
 // ---- Pause auto switch after a manual switch (D21) ------------------------------------------
@@ -385,6 +385,7 @@ void reloadSettings() {
     vUseModernOrthography = prefs::getInt(L"ModernOrthography", 1);
     vTeencode = prefs::getInt(L"Teencode", 1);       // D53: zui zẻ, zậy, gòy, thík
     vTelexStyle = prefs::getInt(L"TelexStyle", 0);   // D56: Telex / Simple Telex 1 / 2
+    vFrench = prefs::getInt(L"French", 1);           // trilingual fork: French words stay as typed, dead keys compose
     vUseSmartSwitchKey = prefs::getInt(L"UseSmartSwitchKey", 1);
     LoadAutoSwitchPerApp();
     vAutoSwitchByTyping = AutoSwitchPaused() ? 0 : AutoSwitchForApp(_frontApp);
@@ -626,6 +627,121 @@ static bool HandleEnglishKeyForAutoSwitch() {
     return true;
 }
 
+// ---- Trilingual fork: French accents from US-International dead keys -------------------------------
+// Windows composes a dead key with the next letter inside the app, so the hook would see ' as a word break and e as a
+// new word, and Telex would turn "e" + "s" into "é" over the "è" Windows already made ("très" -> "tré"). Instead the
+// hook keeps the dead key, composes the letter itself (the US-International table below) and tells the engine the word
+// has a letter Telex never makes: the word is French, keys Telex changed are put back (vAutoSwitchForeignLetter).
+enum DeadAccent { DA_NONE, DA_ACUTE, DA_GRAVE, DA_CIRC, DA_DIAER, DA_TILDE };
+static DeadAccent _dead = DA_NONE; static DWORD _deadVk = 0; static bool _deadShift = false;
+static bool UsInternational() {
+    HWND w = GetForegroundWindow(); HKL hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, nullptr));
+    return ((DWORD_PTR)hkl & 0xFFFFFFFF) == 0xF0010409;   // US-International ("00020409")
+}
+static DeadAccent DeadAccentOf(DWORD vk, bool shift) {
+    if (vk == VK_OEM_7) return shift ? DA_DIAER : DA_ACUTE;
+    if (vk == VK_OEM_3) return shift ? DA_TILDE : DA_GRAVE;
+    if (vk == '6' && shift) return DA_CIRC;
+    return DA_NONE;
+}
+static wchar_t DeadSymbol(DeadAccent a) {
+    switch (a) { case DA_ACUTE: return L'\''; case DA_GRAVE: return L'`'; case DA_CIRC: return L'^'; case DA_DIAER: return L'"'; case DA_TILDE: return L'~'; default: return 0; }
+}
+/// The letter US-International makes from the accent and a base letter, or 0.
+static wchar_t ComposeDead(DeadAccent a, wchar_t c) {
+    static const struct { DeadAccent a; const wchar_t* from; const wchar_t* to; } T[] = {
+        {DA_ACUTE, L"aeiouycAEIOUYC", L"\u00e1\u00e9\u00ed\u00f3\u00fa\u00fd\u00e7\u00c1\u00c9\u00cd\u00d3\u00da\u00dd\u00c7"},
+        {DA_GRAVE, L"aeiouAEIOU", L"\u00e0\u00e8\u00ec\u00f2\u00f9\u00c0\u00c8\u00cc\u00d2\u00d9"},
+        {DA_CIRC, L"aeiouAEIOU", L"\u00e2\u00ea\u00ee\u00f4\u00fb\u00c2\u00ca\u00ce\u00d4\u00db"},
+        {DA_DIAER, L"aeiouyAEIOU", L"\u00e4\u00eb\u00ef\u00f6\u00fc\u00ff\u00c4\u00cb\u00cf\u00d6\u00dc"},
+        {DA_TILDE, L"aonAON", L"\u00e3\u00f5\u00f1\u00c3\u00d5\u00d1"},
+    };
+    for (auto& t : T) if (t.a == a) for (int i = 0; t.from[i]; i++) if (t.from[i] == c) return t.to[i];
+    return 0;
+}
+static void SendChar(wchar_t c) { batchText(&c, 1); flushBatch(); }
+/// A letter Telex never makes arrived inside the current word (é from a dead key).
+static void HandleAccentedLetter(wchar_t ch) {
+    _autoFixUndo.active = false;
+    if (vLanguage == 1 && !(vOtherLanguage && _otherInputLanguage)) {
+        if (vAutoSwitchForeignLetter()) { pData->code = vWillProcess; SendEngineOutput(); }   // keys Telex changed go back
+        SendChar(ch);
+        if (vAutoSwitchByTyping) AutoSwitchTo(0, "fr_accent"); else startNewSession();
+        ResetEnglishWord(false);   // the rest of this word stays as typed
+        return;
+    }
+    SendChar(ch);
+    if (vLanguage == 0) _enValid = false;   // a word with an accented letter is never turned Vietnamese
+}
+static bool ProcessTypingKey();
+/// The dead key's own character as a key (' then space = an apostrophe): the engine sees the key itself.
+static void TypeDeadSymbol() {
+    DeadAccent a = _dead; _dead = DA_NONE;
+    Uint16 keycode = _keycode; unsigned flag = _flag; DWORD vk = _keyVk;
+    _keycode = engineKey(_deadVk); _keyVk = _deadVk; _flag = (_flag & ~F_SHIFT) | (_deadShift ? F_SHIFT : 0);
+    if (!ProcessTypingKey()) SendChar(DeadSymbol(a));
+    _keycode = keycode; _flag = flag; _keyVk = vk;
+}
+/// -1: not a dead-key case, go on as usual. 1: consumed. 0: let the key through as typed.
+static int HandleDeadKey(DWORD vk) {
+    bool shift = (_flag & F_SHIFT) != 0, mod = (_flag & (F_CONTROL | F_ALT | F_WIN)) != 0;
+    if (_dead != DA_NONE) {
+        if (mod) { _dead = DA_NONE; return -1; }
+        if (vk == VK_SPACE) { TypeDeadSymbol(); return 1; }
+        DeadAccent a = DeadAccentOf(vk, shift);
+        bool letter = vk >= 'A' && vk <= 'Z';
+        wchar_t base = letter ? (wchar_t)((shift != ((_flag & F_CAPS) != 0)) ? vk : vk + 32) : 0;
+        wchar_t composed = letter ? ComposeDead(_dead, base) : 0;
+        if (composed) { _dead = DA_NONE; HandleAccentedLetter(composed); return 1; }
+        TypeDeadSymbol();   // not composable: the accent, then the key as usual
+        if (a != DA_NONE && UsInternational()) { _dead = a; _deadVk = vk; _deadShift = shift; return 1; }
+        if (ProcessTypingKey()) return 1;
+        // the accent went out through SendInput, so a key let through now would land before it: send it the same way
+        Uint16 ch = keyCodeToCharacter(_keycode | ((_flag & F_SHIFT) || ((_flag & F_CAPS) && IsLetterKey(_keycode)) ? CAPS_MASK : 0));
+        if (ch) { SendChar((wchar_t)ch); return 1; }
+        return 0;
+    }
+    if (mod || _keycode == KEY_EMPTY) return -1;
+    DeadAccent a = DeadAccentOf(vk, shift);
+    if (a == DA_NONE || !UsInternational()) return -1;
+    _dead = a; _deadVk = vk; _deadShift = shift;
+    return 1;   // kept: the app never sees the dead key, so it can't compose on its own
+}
+
+/// The key in _keycode/_flag, past hotkeys, exclusions and password fields: Telex and auto switch. true = consumed
+/// (the engine sent its own output), false = the key goes on to the app as typed.
+static bool ProcessTypingKey() {
+
+    // Backspace right after an automatic correction (D61): the first takes only the break key and keeps the
+    // correction ("được " ⌫ "," -> "được,"); a second one right after undoes it. Any other key ends that chance
+    bool keepUndo = false;
+    if (_keycode == KEY_DELETE && _autoFixUndo.active && !(OTHER_CONTROL_KEY)) {
+        if (!_autoFixUndo.breakGone) { _autoFixUndo.breakGone = true; _autoFixUndo.removeCount--; keepUndo = true; }
+        else if (UndoAutoFixWithBackspace()) return true;
+    }
+    _autoFixUndo.active = keepUndo;
+    TLNoteKey(_keycode, _flag);
+
+    updateOtherInputLanguage();   // every key: Win+Space can switch to a Japanese/Chinese IME in the same window
+    if (vLanguage == 0) {
+        if (vAutoSwitchByTyping && HandleEnglishKeyForAutoSwitch()) return true;
+        return false;
+    }
+    if (vOtherLanguage && _otherInputLanguage) return false;
+
+    vAutoSwitchRequest = -1;
+    vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, _keycode,
+                    (_flag & F_SHIFT) ? 1 : ((_flag & F_CAPS) ? 2 : 0), OTHER_CONTROL_KEY);
+    if (pData->code == vDoNothing) return false;
+    if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
+        bool autoSwitchAtBreak = vAutoSwitchRequest == 0 && !IsLetterKey(_keycode);
+        int correctedCount = pData->newCharCount;
+        SendEngineOutput();
+        if (vAutoSwitchRequest == 0) ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak);
+    }
+    return true;   // consumed
+}
+
 // ---- Hooks --------------------------------------------------------------------------------
 static bool modifierVk(DWORD vk, bool down) {
     unsigned bit = 0;
@@ -709,34 +825,9 @@ static LRESULT CALLBACK keyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
     // an excluded app (remote desktop...) is in front: every key goes through as typed
     if (excludedAppInFront()) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
 
-    // Backspace right after an automatic correction (D61): the first takes only the break key and keeps the
-    // correction ("được " ⌫ "," -> "được,"); a second one right after undoes it. Any other key ends that chance
-    bool keepUndo = false;
-    if (_keycode == KEY_DELETE && _autoFixUndo.active && !(OTHER_CONTROL_KEY)) {
-        if (!_autoFixUndo.breakGone) { _autoFixUndo.breakGone = true; _autoFixUndo.removeCount--; keepUndo = true; }
-        else if (UndoAutoFixWithBackspace()) return 1;
-    }
-    _autoFixUndo.active = keepUndo;
-    TLNoteKey(_keycode, _flag);
-
-    updateOtherInputLanguage();   // every key: Win+Space can switch to a Japanese/Chinese IME in the same window
-    if (vLanguage == 0) {
-        if (vAutoSwitchByTyping && HandleEnglishKeyForAutoSwitch()) return 1;
-        return CallNextHookEx(_kbHook, nCode, wParam, lParam);
-    }
-    if (vOtherLanguage && _otherInputLanguage) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
-
-    vAutoSwitchRequest = -1;
-    vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, _keycode,
-                    (_flag & F_SHIFT) ? 1 : ((_flag & F_CAPS) ? 2 : 0), OTHER_CONTROL_KEY);
-    if (pData->code == vDoNothing) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
-    if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) {
-        bool autoSwitchAtBreak = vAutoSwitchRequest == 0 && !IsLetterKey(_keycode);
-        int correctedCount = pData->newCharCount;
-        SendEngineOutput();
-        if (vAutoSwitchRequest == 0) ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak);
-    }
-    return 1;   // consumed
+    // trilingual fork: US-International dead keys (' ` ^ " ~) are composed here, so Telex sees é as a French letter
+    if (vFrench) { int r = HandleDeadKey(k->vkCode); if (r >= 0) return r ? 1 : CallNextHookEx(_kbHook, nCode, wParam, lParam); }
+    return ProcessTypingKey() ? 1 : CallNextHookEx(_kbHook, nCode, wParam, lParam);
 }
 
 static LRESULT CALLBACK mouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
