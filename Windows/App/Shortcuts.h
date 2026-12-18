@@ -16,6 +16,8 @@ std::vector<Item> all();
 /// Adds a shortcut, or replaces the text of the one with this key. false: the key or the text isn't allowed.
 bool put(const std::wstring& key, const std::wstring& text);
 void remove(const std::wstring& key);
+/// Replaces every shortcut with these (normalized; invalid ones dropped). The settings sync (Sync.h) uses it.
+void setAll(const std::vector<Item>& items);
 bool enabled();
 
 /// A key as stored (lowercase), or "" if it isn't one (empty, too long, a character other than a-z 0-9).

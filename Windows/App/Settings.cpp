@@ -12,6 +12,7 @@
 #include "I18n.h"
 #include "AccentPicker.h"
 #include "Shortcuts.h"
+#include "Sync.h"
 #include "resource.h"
 #include <commctrl.h>
 #include <windowsx.h>
@@ -534,6 +535,7 @@ static int popupChoice(HWND owner, HWND button, const std::vector<std::wstring>&
 // taller than the window (a long list of excluded apps, a small screen). Reopens on the last page ("MainWindowTab").
 enum { C_SEG = 200, C_HOTKEY, C_BEEP, C_AUTO, C_PAUSE, C_SMART, C_SITE, C_MARK, C_SPELL, C_RESTORE, C_LOGIN, C_UPDATE, C_LOGKEYS, C_EMOJI, C_EMOJIKEY, C_FEEDBACK, C_STYLE,
        C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_ACCTRY, C_UILANG, C_GUIDE, C_ABOUT, C_SC_ON, C_SC_KEY, C_SC_TEXT, C_SC_ADD, C_SC_TRY,
+       C_SYNC, C_EXPORT, C_IMPORT,
        L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_ACCTRY, O_EDIT = 520, C_EXCL_REMOVE = 600, C_SC_REMOVE = 2000 };
 static const UINT WM_REBUILD = WM_APP + 20;
 static const UINT WM_UILANG_TRAY = WM_APP + 8;   // to the tray window: the interface language changed (main.cpp)
@@ -765,7 +767,7 @@ static void buildExcludedRows() {
 // ---- BaKey: text shortcuts page (Shortcuts.h) ----------------------------------------------------------------
 // On top, the switch; then a card to add one (its abbreviation, its text, Add; Enter adds too); then the list, a click on
 // one puts it back in the card to change its text; then a field to try them.
-static void buildPage(bool keepScroll);
+static void buildPage(bool keepScroll = true);
 static std::vector<shortcuts::Item> _scShown;   // the shortcuts listed, in the order of their remove buttons
 /// The fields on this page: the abbreviation is typed as is (no Telex: "dd" stays "dd"), letters and digits only;
 /// no shortcut expands in the text of a new one. Enter in the abbreviation goes to the text, in the text it adds.
@@ -826,7 +828,59 @@ static void addShortcut() {
     if (hasCtl(C_SC_KEY)) SetFocus(_ctl[C_SC_KEY]);
 }
 
-static void buildPage(bool keepScroll = true) {
+// ---- BaKey: sync and export (Sync.h), on the General page ----------------------------------------------------
+static std::wstring syncDescription() {
+    std::wstring dir = sync::folder();
+    switch (sync::state()) {
+    case sync::SYNC_OFF: return t("sync.d");
+    case sync::SYNC_NO_FOLDER: return f("sync.nofolder", {dir});
+    case sync::SYNC_UNREADABLE: return f("sync.unreadable", {dir});
+    case sync::SYNC_UNWRITABLE: return f("sync.unwritable", {dir});
+    default: return f("sync.on", {dir});
+    }
+}
+/// The system's file dialog: a .txt to save (save) or to open, or a folder (folder). "" when cancelled.
+static std::wstring fileDialog(bool save, bool folder, const std::wstring& name = L"", const std::wstring& startIn = L"") {
+    IFileDialog* d = nullptr;
+    if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return L"";
+    DWORD opts = 0; d->GetOptions(&opts);
+    d->SetOptions(opts | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : 0) | (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+    std::wstring label = t("file.text");
+    COMDLG_FILTERSPEC spec[] = {{label.c_str(), L"*.txt"}};
+    if (!folder) { d->SetFileTypes(1, spec); d->SetDefaultExtension(L"txt"); }
+    if (!name.empty()) d->SetFileName(name.c_str());
+    if (!startIn.empty()) { IShellItem* at = nullptr; if (SUCCEEDED(SHCreateItemFromParsingName(startIn.c_str(), nullptr, IID_PPV_ARGS(&at)))) { d->SetFolder(at); at->Release(); } }
+    std::wstring out;
+    if (SUCCEEDED(d->Show(_win))) {
+        IShellItem* it = nullptr;
+        if (SUCCEEDED(d->GetResult(&it))) { PWSTR p = nullptr; if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p))) { out = p; CoTaskMemFree(p); } it->Release(); }
+    }
+    d->Release(); return out;
+}
+static void syncClicked() {
+    if (!sync::folder().empty()) { sync::stop(); buildPage(); return; }
+    std::wstring dir = fileDialog(false, true, L"", sync::oneDriveFolder()); if (dir.empty()) return;
+    sync::Started r = sync::start(dir);
+    if (_win) buildPage();   // start() may have rebuilt the window already (settings taken in): the button follows either way
+    std::wstring file = (dir.back() == L'\\' ? dir : dir + L"\\") + sync::FILE_NAME;
+    if (r == sync::STARTED_FAILED) { sync::stop(); if (_win) buildPage(); MessageBoxW(_win, t("sync.failed"), i18n::appName(), MB_OK | MB_ICONWARNING); }
+    else MessageBoxW(_win, f(r == sync::STARTED_MERGED ? "sync.merged" : "sync.started", {file}).c_str(), i18n::appName(), MB_OK | MB_ICONINFORMATION);
+}
+static void exportClicked() {
+    wchar_t docs[MAX_PATH] = {0}; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, docs);
+    std::wstring path = fileDialog(true, false, t("export.file"), docs); if (path.empty()) return;
+    if (sync::exportTo(path)) MessageBoxW(_win, f("export.done", {path}).c_str(), i18n::appName(), MB_OK | MB_ICONINFORMATION);
+    else MessageBoxW(_win, t("export.fail"), i18n::appName(), MB_OK | MB_ICONWARNING);
+}
+static void importClicked() {
+    std::wstring path = fileDialog(false, false); if (path.empty()) return;
+    sync::ImportResult r = sync::importFrom(path);   // when something changed, every window is rebuilt (main.cpp)
+    if (_win) buildPage();
+    if (r.ok) MessageBoxW(_win, f("import.done", {std::to_wstring(r.settings), std::to_wstring(r.shortcuts)}).c_str(), i18n::appName(), MB_OK | MB_ICONINFORMATION);
+    else MessageBoxW(_win, t("import.fail"), i18n::appName(), MB_OK | MB_ICONWARNING);
+}
+
+static void buildPage(bool keepScroll) {
     useDpi(_page);
     int keep = keepScroll ? _scroll : 0;
     _scroll = 0;   // the page is laid out unscrolled, then scrolled back
@@ -893,6 +947,10 @@ static void buildPage(bool keepScroll = true) {
         toggleRow(t("beep"), t("beep.d"), C_BEEP, HAS_BEEP(hk) != 0);
         section(t("sec.interface"));
         dropdownRow(t("uilang"), t("uilang.d"), C_UILANG, {t("uilang.auto"), L"Tiếng Việt", L"English", L"Français"}, i18n::setting());
+        section(t("sec.sync"));
+        buttonRow(t("sync"), syncDescription(), C_SYNC, sync::folder().empty() ? t("sync.choose") : t("sync.stop"));
+        buttonRow(t("export"), t("export.d"), C_EXPORT, t("btn.export"));
+        buttonRow(t("import"), t("import.d"), C_IMPORT, t("btn.import"));
         section(t("sec.app"));
         toggleRow(t("login"), t("login.d"), C_LOGIN, prefs::launchAtLogin());
         toggleRow(t("update"), t("update.d"), C_UPDATE, prefs::getInt(L"AutoUpdate", 1) != 0);
@@ -1073,6 +1131,9 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             prefs::setInt(L"EmojiPicker", on); core::reloadSettings(); emoji::settingsChanged(); afterHotkeyChange(); break; }
         case C_LOGIN: prefs::setLaunchAtLogin(toggleOn(c)); setToggle(c, prefs::launchAtLogin()); break;
         case C_UPDATE: prefs::setInt(L"AutoUpdate", toggleOn(c)); break;
+        case C_SYNC: syncClicked(); break;
+        case C_EXPORT: exportClicked(); break;
+        case C_IMPORT: importClicked(); break;
         case C_GUIDE: showOnboarding(_inst); break;
         case C_ABOUT: showAbout(_inst); break;
         case C_FEEDBACK: ShellExecuteW(nullptr, L"open", L"https://github.com/thanhtran0302/BaKey/issues", nullptr, nullptr, SW_SHOWNORMAL); break;
