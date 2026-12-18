@@ -77,7 +77,12 @@ function Run-Setup([string] $lang, [string] $prefix, [bool] $full, [bool] $welco
     $h = Wait-Wizard
     Start-Sleep -Milliseconds 1500
     Shot $h "$prefix-1-welcome"
-    if ($welcomeOnly) { $p.Kill(); Start-Sleep 2; return }
+    if ($welcomeOnly) {
+        # close without the "exit Setup?" question: Setup runs as <name>.exe and its <name>.tmp child
+        $base = [IO.Path]::GetFileNameWithoutExtension($Setup)
+        Get-Process | Where-Object { $_.ProcessName -like "$base*" } | Stop-Process -Force
+        Start-Sleep 2; return
+    }
     Next $h
     if ($full) { Start-Sleep -Milliseconds 1200; Shot $h "$prefix-2-installing" }
     Start-Sleep -Seconds 5
