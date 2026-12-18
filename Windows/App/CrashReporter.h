@@ -1,8 +1,9 @@
 // Crash reports, the Windows side of App/Model/CrashReporter.swift.
-// At crash time a small text report (exception, module+offset of the fault and of each stack frame, Vikey and Windows
-// versions, thread id) is written to %LOCALAPPDATA%\Vikey\Crashes\Vikey-YYYY-MM-DD-HHMMSS.txt. No typed text, no
-// clipboard, no window titles, no minidump. On the next launch Vikey asks whether to send it (or sends it when the
-// user chose "always") to vikey.app/api/crash. The profile folder (C:\Users\<name>) is reduced to "~" before sending.
+// At crash time a small text report (exception, module+offset of the fault and of each stack frame, BaKey and Windows
+// versions, thread id) is written to %LOCALAPPDATA%\BaKey\Crashes\BaKey-YYYY-MM-DD-HHMMSS.txt. No typed text, no
+// clipboard, no window titles, no minidump. BaKey has no crash server yet, so nothing is sent unless the "crashEndpoint"
+// setting names one: then the next launch asks whether to send it (or sends it when the user chose "always"). The
+// profile folder (C:\Users\<name>) is reduced to "~" before sending.
 #pragma once
 #include <windows.h>
 namespace vikey { namespace crash {

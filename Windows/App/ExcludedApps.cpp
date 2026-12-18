@@ -183,7 +183,7 @@ std::wstring displayName(const std::wstring& path) {
 std::vector<RunningApp> runningApps() {
     struct Ctx { std::vector<RunningApp> apps; std::vector<std::wstring> seen; } ctx;
     ctx.seen = exeNames();
-    for (auto s : {L"vikey.exe", L"applicationframehost.exe", L"textinputhost.exe", L"shellexperiencehost.exe", L"searchhost.exe",
+    for (auto s : {L"bakey.exe", L"vikey.exe", L"applicationframehost.exe", L"textinputhost.exe", L"shellexperiencehost.exe", L"searchhost.exe",
                    L"startmenuexperiencehost.exe", L"lockapp.exe", L"systemsettings.exe"}) ctx.seen.push_back(s);
     EnumWindows([](HWND w, LPARAM lp) -> BOOL {
         Ctx& c = *(Ctx*)lp;

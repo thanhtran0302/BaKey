@@ -29,6 +29,9 @@ static const Row ROWS[] = {
     {"tray.tip_vi", {L"BaKey – Tiếng Việt", L"BaKey – Vietnamese", L"BaKey – Vietnamien"}},
     {"tray.tip_en", {L"BaKey – Tiếng Anh", L"BaKey – English", L"BaKey – Anglais"}},
     {"tray.tip_enfr", {L"BaKey – Anh · Pháp", L"BaKey – English · French", L"BaKey – Anglais · Français"}},
+    {"vikey_running", {L"Vikey đang chạy. Đóng Vikey và mở BaKey? Chạy cả hai cùng lúc thì mỗi từ bị sửa hai lần.",
+                       L"Vikey is running. Close Vikey and open BaKey? With both running, every word would be changed twice.",
+                       L"Vikey est ouvert. Fermer Vikey et ouvrir BaKey ? Avec les deux en même temps, chaque mot serait modifié deux fois."}},
     {"hook_fail", {L"Không cài được bộ bắt phím (SetWindowsHookEx).", L"Couldn't install the keyboard hook (SetWindowsHookEx).", L"Impossible d'installer le hook clavier (SetWindowsHookEx)."}},
 
     // ---- typing mode ----

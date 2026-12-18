@@ -1,8 +1,13 @@
-// Vikey for Windows: tray icon (V / E), menu, and the message loop the hooks need.
+// BaKey for Windows: tray icon (VI / EN), menu, and the message loop the hooks need.
 #include <windows.h>
 #include <shellapi.h>
 #include <string>
 #include <windowsx.h>
+#include <vector>
+#include <algorithm>
+#include <objidl.h>   // IStream, which WIN32_LEAN_AND_MEAN leaves out and gdiplus.h needs
+namespace Gdiplus { using std::min; using std::max; }
+#include <gdiplus.h>
 #include "Core.h"
 #include "Prefs.h"
 #include "Site.h"
@@ -18,6 +23,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "gdiplus.lib")
 
 static const UINT WM_TRAY = WM_APP + 1;
 static const UINT WM_VIKEY_SETLANG = WM_APP + 2;   // tests: wParam = language (0 English, 1 Vietnamese)
@@ -31,27 +37,46 @@ enum { ID_VIET = 100, ID_ENG, ID_SETTINGS, ID_AUTOSWITCH, ID_UPDATE, ID_LOGTOGGL
 static HWND _hwnd; static NOTIFYICONDATAW _nid = {};
 static HICON _iconV, _iconE;
 
-/// Draws the menu-bar glyph: a rounded square with a V or E cut out, like the macOS icon.
-static HICON makeIcon(wchar_t letter, bool dark) {
-    const int S = 32;
-    HDC dc = CreateCompatibleDC(nullptr);
-    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = S; bi.bmiHeader.biHeight = -S; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
-    void* bits = nullptr; HBITMAP color = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HGDIOBJ old = SelectObject(dc, color);
-    DWORD* px = (DWORD*)bits; for (int i = 0; i < S * S; i++) px[i] = 0;
-    COLORREF fg = dark ? RGB(255, 255, 255) : RGB(0, 0, 0);
-    HBRUSH b = CreateSolidBrush(fg); HPEN p = CreatePen(PS_NULL, 0, 0);
-    SelectObject(dc, b); SelectObject(dc, p);
-    RoundRect(dc, 2, 3, S - 2, S - 3, 10, 10);
-    HFONT f = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(1, 2, 3));
-    RECT r = {0, 1, S, S}; DrawTextW(dc, &letter, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    // punch the letter out: pixels drawn in the marker color become transparent; the rest opaque
-    for (int i = 0; i < S * S; i++) { DWORD c = px[i] & 0xFFFFFF; if (c == 0x030201) px[i] = 0; else if (c != 0) px[i] |= 0xFF000000; else px[i] = 0; }
-    SelectObject(dc, old); DeleteObject(f); DeleteObject(b); DeleteObject(p); DeleteDC(dc);
-    HBITMAP mask = CreateBitmap(S, S, 1, 1, nullptr);
-    ICONINFO ii = {TRUE, 0, 0, mask, color}; HICON h = CreateIconIndirect(&ii);
-    DeleteObject(mask); DeleteObject(color); return h;
+/// The tray glyph, drawn with GDI+ at the size the taskbar uses (16 px at 100 %, 24 px at 150 %…), anti-aliased.
+/// Vietnamese: the brand-indigo key with a white "VI". English (and French): the same key as a soft tint of the taskbar's
+/// own ink with "EN", so the mode reads at a glance on a light or a dark taskbar.
+static Gdiplus::Bitmap* drawTrayGlyph(bool vietnamese, bool dark, int z) {
+    using namespace Gdiplus;
+    Bitmap* bmp = new Bitmap(z, z, PixelFormat32bppARGB);
+    Graphics g(bmp); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetPixelOffsetMode(PixelOffsetModeHalf); g.Clear(Color(0, 0, 0, 0));
+    float u = z / 32.0f, x = 1 * u, y = 3 * u, w = 30 * u, h = 26 * u, d = 2 * 7 * u;
+    GraphicsPath key;
+    key.AddArc(x, y, d, d, 180, 90); key.AddArc(x + w - d, y, d, d, 270, 90);
+    key.AddArc(x + w - d, y + h - d, d, d, 0, 90); key.AddArc(x, y + h - d, d, d, 90, 90); key.CloseFigure();
+    Color ink = dark ? Color(255, 255, 255, 255) : Color(255, 27, 27, 27);
+    SolidBrush fill(vietnamese ? Color(255, 0x4F, 0x46, 0xE5) : dark ? Color(64, 255, 255, 255) : Color(34, 0, 0, 0));
+    g.FillPath(&fill, &key);
+    // the letters as a path, centered on their own bounds (a cap-height box: no descenders in VI / EN)
+    FontFamily family(L"Segoe UI"); GraphicsPath label; StringFormat fmt(StringFormat::GenericTypographic());
+    label.AddString(vietnamese ? L"VI" : L"EN", -1, &family, FontStyleBold, 18.5f * u, PointF(0, 0), &fmt);
+    RectF b; label.GetBounds(&b);
+    Matrix m; m.Translate(x + w / 2 - (b.X + b.Width / 2), y + h / 2 - (b.Y + b.Height / 2)); label.Transform(&m);
+    SolidBrush text(vietnamese ? Color(255, 255, 255, 255) : ink);
+    g.FillPath(&text, &label);
+    return bmp;
+}
+static HICON trayIcon(bool vietnamese, bool dark) {
+    int z = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+    Gdiplus::Bitmap* bmp = drawTrayGlyph(vietnamese, dark, z);
+    HICON h = nullptr; bmp->GetHICON(&h); delete bmp; return h;
+}
+/// --ui-shots: the tray glyphs too, at the usual taskbar sizes, light and dark.
+static void saveTrayShots(const std::wstring& dir) {
+    using namespace Gdiplus;
+    UINT n = 0, size = 0; GetImageEncodersSize(&n, &size); if (!size) return;
+    std::vector<BYTE> buf(size); ImageCodecInfo* info = (ImageCodecInfo*)buf.data(); GetImageEncoders(n, size, info);
+    CLSID png = {}; bool found = false; for (UINT i = 0; i < n; i++) if (wcscmp(info[i].MimeType, L"image/png") == 0) { png = info[i].Clsid; found = true; }
+    if (!found) return;
+    for (int z : {16, 20, 24, 32}) for (int dark = 0; dark < 2; dark++) for (int vi = 0; vi < 2; vi++) {
+        Bitmap* bmp = drawTrayGlyph(vi != 0, dark != 0, z);
+        std::wstring path = dir + L"\\tray-" + (vi ? L"vi-" : L"en-") + (dark ? L"dark-" : L"light-") + std::to_wstring(z) + L".png";
+        bmp->Save(path.c_str(), &png, nullptr); delete bmp;
+    }
 }
 static bool darkTaskbar() {
     HKEY h; DWORD v = 1, s = sizeof(v);
@@ -132,7 +157,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case site::WM_SITE: { HWND w; std::wstring host = site::lastHost(&w); if (w == GetForegroundWindow()) core::onSiteChanged(host); return 0; }
     case WM_SETTINGCHANGE: {
         if (!lp || wcscmp((LPCWSTR)lp, L"ImmersiveColorSet") != 0) return 0;   // a theme change: every other setting broadcast is ignored
-        bool dark = darkTaskbar(); DestroyIcon(_iconV); DestroyIcon(_iconE); _iconV = makeIcon(L'V', dark); _iconE = makeIcon(L'E', dark); updateTray(core::language()); return 0; }
+        bool dark = darkTaskbar(); DestroyIcon(_iconV); DestroyIcon(_iconE); _iconV = trayIcon(true, dark); _iconE = trayIcon(false, dark); updateTray(core::language()); return 0; }
     case WM_DESTROY: core::stop(); Shell_NotifyIconW(NIM_DELETE, &_nid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
@@ -145,25 +170,35 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
         for (int i = 1; argv && i < argc; i++) if (wcsncmp(argv[i], L"--ui-shots=", 11) == 0) {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            vikey::ui::captureShots(inst, argv[i] + 11); LocalFree(argv); return 0;
+            vikey::ui::captureShots(inst, argv[i] + 11);
+            { Gdiplus::GdiplusStartupInput gin; ULONG_PTR tok; Gdiplus::GdiplusStartup(&tok, &gin, nullptr); saveTrayShots(argv[i] + 11); }
+            LocalFree(argv); return 0;
         }
         if (argv) LocalFree(argv);
     }
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\VikeyRunning");
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\BaKeyRunning");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {   // already running: opening the app again shows its window, like on macOS
-        HWND t = FindWindowW(L"VikeyTray", nullptr);
-        if (t) { DWORD pid = 0; GetWindowThreadProcessId(t, &pid); AllowSetForegroundWindow(pid); PostMessageW(t, WM_APP + 3, 0, 0); }   // our foreground right goes to the running Vikey: its window comes to the front
+        HWND t = FindWindowW(L"BaKeyTray", nullptr);
+        if (t) { DWORD pid = 0; GetWindowThreadProcessId(t, &pid); AllowSetForegroundWindow(pid); PostMessageW(t, WM_APP + 3, 0, 0); }   // our foreground right goes to the running BaKey: its window comes to the front
         return 0;
     }
+    // Vikey (upstream, or BaKey's own builds from before the rename) running too: two keyboard hooks would change every
+    // word twice. Offer to close it; its hidden tray window quits on WM_CLOSE.
+    if (HWND other = FindWindowW(L"VikeyTray", nullptr)) {
+        if (MessageBoxW(nullptr, vikey::i18n::t("vikey_running"), vikey::i18n::appName(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+        PostMessageW(other, WM_CLOSE, 0, 0);
+        for (int i = 0; i < 50 && IsWindow(other); i++) Sleep(100);
+    }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    if (vikey::updater::installPendingAtLaunch()) return 0;   // an update downloaded earlier installs now and relaunches Vikey
+    if (vikey::updater::installPendingAtLaunch()) return 0;   // an update downloaded earlier installs now and relaunches BaKey
     vikey::prefs::migrateFromOpenKey();
-    WNDCLASSW wc = {}; wc.lpfnWndProc = wndProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyTray";
+    WNDCLASSW wc = {}; wc.lpfnWndProc = wndProc; wc.hInstance = inst; wc.lpszClassName = L"BaKeyTray";
     RegisterClassW(&wc);
     // hidden top-level, not HWND_MESSAGE: a message-only window gets no broadcasts (TaskbarCreated, WM_SETTINGCHANGE);
     // WS_EX_TOOLWINDOW keeps it out of the taskbar and Alt+Tab
-    _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"VikeyTray", L"Vikey", 0, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
-    bool dark = darkTaskbar(); _iconV = makeIcon(L'V', dark); _iconE = makeIcon(L'E', dark);
+    _hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"BaKeyTray", L"BaKey", 0, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
+    Gdiplus::GdiplusStartupInput gin; ULONG_PTR gdipToken; Gdiplus::GdiplusStartup(&gdipToken, &gin, nullptr);   // the tray glyphs
+    bool dark = darkTaskbar(); _iconV = trayIcon(true, dark); _iconE = trayIcon(false, dark);
     _nid.cbSize = sizeof(_nid); _nid.hWnd = _hwnd; _nid.uID = 1; _nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; _nid.uCallbackMessage = WM_TRAY; _nid.hIcon = _iconV;
     wcscpy_s(_nid.szTip, vikey::i18n::appName());
     Shell_NotifyIconW(NIM_ADD, &_nid);

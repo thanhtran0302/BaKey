@@ -60,13 +60,13 @@ jobs:
         run: |
           (Get-Content project.yml) -replace 'MARKETING_VERSION: "[^"]+"', "MARKETING_VERSION: `"$env:VERSION`"" | Set-Content project.yml
           cmake -S Windows -B Windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build Windows/build --config Release --target vikey
+          cmake --build Windows/build --config Release --target bakey
           if ($LASTEXITCODE) { exit 1 }
         shell: pwsh
       - uses: actions/upload-artifact@v4
         with:
           name: BaKey-${{ matrix.arch }}
-          path: Windows/build/App/Vikey.exe
+          path: Windows/build/App/BaKey.exe
 
   publish:
     needs: build
@@ -83,10 +83,10 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($arch in @('x64', 'arm64')) {
             $src = (Resolve-Path "artifacts/BaKey-$arch").Path
-            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" "/DArch=$arch" "/DSrc=$src" Windows/installer/Vikey.iss
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" "/DArch=$arch" "/DSrc=$src" Windows/installer/BaKey.iss
             if ($LASTEXITCODE) { exit 1 }
             Move-Item "Windows/installer/out/BaKey-$env:VERSION-$arch-Setup.exe" dist/
-            Compress-Archive -Path "$src/Vikey.exe" -DestinationPath "dist/BaKey-$env:VERSION-$arch-portable.zip"
+            Compress-Archive -Path "$src/BaKey.exe" -DestinationPath "dist/BaKey-$env:VERSION-$arch-portable.zip"
           }
           Get-ChildItem dist | Out-Host
         shell: pwsh
