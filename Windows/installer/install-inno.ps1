@@ -3,13 +3,14 @@
 #   $iscc = & Windows/installer/install-inno.ps1
 $ErrorActionPreference = 'Stop'
 
+# ISCC.exe itself carries no version, so read the other files of its folder (Compil32.exe, ISCmplr.dll, Setup.e32...)
 function Find-Iscc {
     $all = Get-ChildItem -Path 'C:\Program Files\Inno Setup*\ISCC.exe', 'C:\Program Files (x86)\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue |
         ForEach-Object {
-            # product version text such as "6.7.1"
-            $text = "$($_.VersionInfo.ProductVersion)"
-            $v = if ($text -match '(\d+)\.(\d+)(\.(\d+))?') { [version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], ($Matches[4] ?? '0')) } else { [version]'0.0' }
-            Write-Host "found $($_.FullName): '$text' -> $v"
+            $v = Get-ChildItem $_.DirectoryName -File | Where-Object { $_.Extension -in '.exe', '.dll', '.e32', '.e64' } |
+                ForEach-Object { $i = $_.VersionInfo; [version]('{0}.{1}.{2}' -f $i.FileMajorPart, $i.FileMinorPart, $i.FileBuildPart) } |
+                Sort-Object -Descending | Select-Object -First 1
+            Write-Host "found $($_.FullName): $v"
             [pscustomobject]@{ Path = $_.FullName; Version = $v }
         }
     $all | Where-Object { $_.Version -ge [version]'6.7.0' } | Sort-Object Version -Descending | Select-Object -First 1
