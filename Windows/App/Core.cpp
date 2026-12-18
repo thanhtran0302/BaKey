@@ -1,6 +1,7 @@
 #include "Core.h"
 #include "Site.h"
 #include "KeyMap.h"
+#include "AccentPicker.h"
 #include "Prefs.h"
 #include "ExcludedApps.h"
 #include "Engine.h"
@@ -139,6 +140,7 @@ static void StartEnglishWord(bool valid) { _enCount = 0; _enValid = valid; _enAf
 static void ResetEnglishWord(bool valid) { _enAfterDouble = false; _undoneCount = 0; StartEnglishWord(valid); _enPrevN = 0; _enNavOffset = 0; vAutoSwitchForget(); }   // also the D51 round trip: after a click or a switch → must not bring the old word back
 
 // ---- Typing log ------------------------------------------------------------------------
+static int vAccentHold = 1, vAccentHoldMs = 450;   // BaKey: press-and-hold accent picker (AccentPicker.h)
 int vTypingLogKeys = 0, vTypingLogEnabled = 0;   // keys of each word: opt-in, off by default (#15); the log itself is a debug feature, off
 static std::string _tlPending;
 static std::mutex _tlMutex;
@@ -385,7 +387,9 @@ void reloadSettings() {
     vUseModernOrthography = prefs::getInt(L"ModernOrthography", 1);
     vTeencode = prefs::getInt(L"Teencode", 1);       // D53: zui zẻ, zậy, gòy, thík
     vTelexStyle = prefs::getInt(L"TelexStyle", 0);   // D56: Telex / Simple Telex 1 / 2
-    vFrench = prefs::getInt(L"French", 1);           // trilingual fork: French words stay as typed, dead keys compose
+    vFrench = prefs::getInt(L"French", 1);
+    vAccentHold = prefs::getInt(L"AccentHold", 1);              // BaKey: press and hold a letter for its accents
+    vAccentHoldMs = std::max(150, std::min(2000, prefs::getInt(L"AccentHoldMs", 450)));           // trilingual fork: French words stay as typed, dead keys compose
     vUseSmartSwitchKey = prefs::getInt(L"UseSmartSwitchKey", 1);
     LoadAutoSwitchPerApp();
     vAutoSwitchByTyping = AutoSwitchPaused() ? 0 : AutoSwitchForApp(_frontApp);
@@ -709,6 +713,81 @@ static int HandleDeadKey(DWORD vk) {
     return 1;   // kept: the app never sees the dead key, so it can't compose on its own
 }
 
+// ---- BaKey: press and hold a letter for its accents (like macOS) ----------------------------------------------
+// The letter is typed as usual on its key down. Held for AccentHoldMs, a picker of its accented forms opens above the
+// text cursor and the key no longer repeats (macOS doesn't either). 1-9, ← → + Enter or a click replace the letter
+// with the form picked; Esc closes; any other key closes it and types as usual.
+static DWORD _holdVk = 0; static bool _holdUp = false; static wchar_t _holdLetter = 0; static UINT_PTR _holdTimer = 0; static HINSTANCE _hookInst = nullptr;
+static bool IsVietnameseForm(wchar_t c) {
+    switch (c) { case 0x0103: case 0x0102: case 0x01A1: case 0x01A0: case 0x01B0: case 0x01AF: case 0x0111: case 0x0110: return true; }
+    return false;
+}
+static void CancelHold() { if (_holdTimer) { KillTimer(nullptr, _holdTimer); _holdTimer = 0; } _holdVk = 0; }
+static void CALLBACK HoldTimerFired(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id); if (id == _holdTimer) _holdTimer = 0;
+    if (!_holdVk || GetAsyncKeyState((int)_holdVk) >= 0) return;   // let go already
+    std::wstring forms = accent::candidates(_holdLetter);
+    if (!forms.empty()) accent::show(_hookInst, forms);
+}
+static void HandleAccentedLetter(wchar_t ch);
+/// Replaces the letter just typed (the held one) with the form picked.
+static void PickAccent(int index) {
+    const std::wstring forms = accent::shown();
+    accent::hide();
+    if (index < 0 || index >= (int)forms.size()) return;
+    wchar_t ch = forms[index];
+    _autoFixUndo.active = false;
+    bool telex = vLanguage == 1 && !(vOtherLanguage && _otherInputLanguage);
+    if (telex && IsVietnameseForm(ch)) {
+        // Vietnamese mode: ă ơ ư are the letter + w and đ is d + d in Telex, so the engine keeps the word ("trươ…")
+        Uint16 keycode = _keycode; unsigned flag = _flag; DWORD vk = _keyVk;
+        _keycode = (ch == 0x0111 || ch == 0x0110) ? KEY_D : KEY_W; _keyVk = 0; _flag &= ~(F_SHIFT | F_CONTROL | F_ALT | F_WIN);
+        vAutoSwitchRequest = -1;
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, _keycode, 0, false);
+        bool done = pData->code != vDoNothing;
+        if (done) SendEngineOutput();
+        _keycode = keycode; _flag = flag; _keyVk = vk;
+        if (done) return;
+        startNewSession();   // Telex didn't take it: replace the letter as typed below
+    }
+    // take the letter back: through the engine in Vietnamese mode (it may hold Telex marks for the word), else a Backspace
+    if (telex) {
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, KEY_DELETE, 0, false);
+        if (pData->code == vDoNothing) { batchKey(VK_BACK); flushBatch(); } else SendEngineOutput();
+    } else {
+        batchKey(VK_BACK); flushBatch();
+        if (vLanguage == 0 && _enCount > 0) _enCount--;
+    }
+    if (IsVietnameseForm(ch)) { SendChar(ch); if (vLanguage == 0) _enValid = false; else startNewSession(); return; }
+    HandleAccentedLetter(ch);   // a French (Latin) accent: the word is not Vietnamese
+}
+/// Key downs while holding a letter or while the picker is open. -1: go on as usual. 1: consumed.
+static int HandleAccentKey(DWORD vk) {
+    bool mods = (_flag & (F_CONTROL | F_ALT | F_WIN)) != 0;
+    if (accent::isOpen()) {
+        int n = (int)accent::shown().size();
+        if (vk == _holdVk && !_holdUp) return 1;                                // the letter still held: no repeat
+        if (!mods && vk >= '1' && vk <= '9' && !(_flag & F_SHIFT)) { int i = (int)(vk - '1'); if (i < n) { PickAccent(i); return 1; } }
+        if (!mods && vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9) { int i = (int)(vk - VK_NUMPAD1); if (i < n) { PickAccent(i); return 1; } }
+        if (vk == VK_RIGHT || vk == VK_TAB) { accent::select(accent::selected() < 0 ? 0 : (accent::selected() + 1) % n); return 1; }
+        if (vk == VK_LEFT) { accent::select(accent::selected() <= 0 ? n - 1 : accent::selected() - 1); return 1; }
+        if (vk == VK_RETURN && accent::selected() >= 0) { PickAccent(accent::selected()); return 1; }
+        if (vk == VK_ESCAPE) { accent::hide(); return 1; }
+        accent::hide();                                                         // anything else: close, then type it
+        CancelHold();
+        return -1;
+    }
+    if (vk == _holdVk) return _holdTimer || GetAsyncKeyState((int)vk) < 0 ? 1 : -1;   // auto-repeat while held: none
+    CancelHold();
+    if (!vAccentHold || mods || vk < 'A' || vk > 'Z') return -1;
+    bool upper = ((_flag & F_SHIFT) != 0) != ((_flag & F_CAPS) != 0);
+    wchar_t letter = (wchar_t)(upper ? vk : vk + 32);
+    if (accent::candidates(letter).empty()) return -1;
+    _holdVk = vk; _holdUp = false; _holdLetter = letter;
+    _holdTimer = SetTimer(nullptr, 0, (UINT)vAccentHoldMs, HoldTimerFired);
+    return -1;   // the letter itself goes on as usual
+}
+
 /// The key in _keycode/_flag, past hotkeys, exclusions and password fields: Telex and auto switch. true = consumed
 /// (the engine sent its own output), false = the key goes on to the app as typed.
 static bool ProcessTypingKey() {
@@ -778,7 +857,11 @@ static LRESULT CALLBACK keyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
         }
         return CallNextHookEx(_kbHook, nCode, wParam, lParam);
     }
-    if (!down) { if (k->vkCode == _hotkeyVk) _hotkeyVk = 0; if (k->vkCode == _emojiVk) _emojiVk = 0; return CallNextHookEx(_kbHook, nCode, wParam, lParam); }
+    if (!down) {
+        if (k->vkCode == _hotkeyVk) _hotkeyVk = 0; if (k->vkCode == _emojiVk) _emojiVk = 0;
+        if (k->vkCode == _holdVk) { _holdUp = true; if (_holdTimer) { KillTimer(nullptr, _holdTimer); _holdTimer = 0; } if (!accent::isOpen()) _holdVk = 0; }   // the picker stays open after letting go, like macOS
+        return CallNextHookEx(_kbHook, nCode, wParam, lParam);
+    }
 
     _keycode = engineKey(k->vkCode);
     _keyVk = k->vkCode; _keyExtended = (k->flags & LLKHF_EXTENDED) ? KEYEVENTF_EXTENDEDKEY : 0;
@@ -827,12 +910,19 @@ static LRESULT CALLBACK keyboardHook(int nCode, WPARAM wParam, LPARAM lParam) {
     if (excludedAppInFront()) return CallNextHookEx(_kbHook, nCode, wParam, lParam);
 
     // trilingual fork: US-International dead keys (' ` ^ " ~) are composed here, so Telex sees é as a French letter
+    // BaKey: press and hold a letter for its accents
+    if (vAccentHold || accent::isOpen()) { int r = HandleAccentKey(k->vkCode); if (r >= 0) return 1; }
     if (vFrench) { int r = HandleDeadKey(k->vkCode); if (r >= 0) return r ? 1 : CallNextHookEx(_kbHook, nCode, wParam, lParam); }
     return ProcessTypingKey() ? 1 : CallNextHookEx(_kbHook, nCode, wParam, lParam);
 }
 
 static LRESULT CALLBACK mouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
     if (nCode == HC_ACTION && (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN || wParam == WM_MBUTTONDOWN)) {
+        if (accent::isOpen()) {   // BaKey: a click on the accent picker picks that form; elsewhere it closes the picker
+            int i = accent::hitTest(((MSLLHOOKSTRUCT*)lParam)->pt);
+            if (i >= 0) { PickAccent(i); CancelHold(); return 1; }
+            accent::hide(); CancelHold();
+        }
         if (vEmojiOpen && vEmojiWindow) {   // a click outside the picker closes it (the picker never takes the focus)
             RECT r; GetWindowRect(vEmojiWindow, &r); POINT p = ((MSLLHOOKSTRUCT*)lParam)->pt;
             if (!PtInRect(&r, p)) PostMessageW(vEmojiWindow, WM_APP + 11, 0, 0);
@@ -858,6 +948,7 @@ bool start() {
     queryFrontMostApp(); _tlApp = _frontApp;
     UpdateFrontExcluded(); vAutoSwitchByTyping = AutoSwitchForApp(_frontApp);   // so the excluded-app check is right from the first key
     HINSTANCE inst = GetModuleHandleW(nullptr);
+    _hookInst = inst;
     _kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardHook, inst, 0);
     _mouseHook = SetWindowsHookExW(WH_MOUSE_LL, mouseHook, inst, 0);
     _fgHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, foregroundHook, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);

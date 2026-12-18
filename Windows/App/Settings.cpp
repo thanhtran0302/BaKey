@@ -10,6 +10,7 @@
 #include "Emoji.h"
 #include "ExcludedApps.h"
 #include "I18n.h"
+#include "AccentPicker.h"
 #include "resource.h"
 #include <commctrl.h>
 #include <windowsx.h>
@@ -156,6 +157,16 @@ static std::wstring hotkeyDisplay(int hk) {
     return s.empty() ? L"—" : s;
 }
 static bool frenchOn() { return prefs::getInt(L"French", 1) != 0; }
+// BaKey: how long a letter is held before its accents show (AccentHoldMs)
+static const int kAccentDelays[] = {250, 350, 450, 600, 800, 1000};
+static std::vector<std::wstring> accentDelayLabels() {
+    std::vector<std::wstring> v; for (int ms : kAccentDelays) v.push_back(f("accentms.n", {std::to_wstring(ms)})); return v;
+}
+static int accentDelayIndex() {
+    int ms = prefs::getInt(L"AccentHoldMs", 450), best = 0;
+    for (int i = 0; i < 6; i++) if (abs(kAccentDelays[i] - ms) < abs(kAccentDelays[best] - ms)) best = i;
+    return best;
+}
 static std::wstring otherModeName() { return frenchOn() ? t("mode.enfr") : t("mode.en"); }
 static int textWidth(HDC dc, HFONT fnt, const std::wstring& s) { SelectObject(dc, fnt); SIZE sz = {}; GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &sz); return sz.cx; }
 static int textWidth(HFONT fnt, const std::wstring& s) { HDC dc = GetDC(nullptr); int w = textWidth(dc, fnt, s); ReleaseDC(nullptr, dc); return w; }
@@ -519,7 +530,7 @@ static int popupChoice(HWND owner, HWND button, const std::vector<std::wstring>&
 // is for, then each setting as a card with its title, its explanation and its control. The page scrolls when it is
 // taller than the window (a long list of excluded apps, a small screen). Reopens on the last page ("MainWindowTab").
 enum { C_SEG = 200, C_HOTKEY, C_BEEP, C_AUTO, C_PAUSE, C_SMART, C_SITE, C_MARK, C_SPELL, C_RESTORE, C_LOGIN, C_UPDATE, C_LOGKEYS, C_EMOJI, C_EMOJIKEY, C_FEEDBACK, C_STYLE,
-       C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_UILANG, C_GUIDE, C_ABOUT,
+       C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_UILANG, C_GUIDE, C_ABOUT,
        L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_EDIT = 520, C_EXCL_REMOVE = 600 };
 static const UINT WM_REBUILD = WM_APP + 20;
 static const UINT WM_UILANG_TRAY = WM_APP + 8;   // to the tray window: the interface language changed (main.cpp)
@@ -599,6 +610,7 @@ static bool hasCtl(int id) { auto it = _ctl.find(id); return it != _ctl.end() &&
 static void refreshEnabled() {
     if (hasCtl(C_AUTO) && hasCtl(C_PAUSE)) EnableWindow(_ctl[C_PAUSE], toggleOn(_ctl[C_AUTO]));
     if (hasCtl(C_SMART) && hasCtl(C_SITE)) EnableWindow(_ctl[C_SITE], toggleOn(_ctl[C_SMART]));
+    if (hasCtl(C_ACCENT) && hasCtl(C_ACCENTMS)) EnableWindow(_ctl[C_ACCENTMS], toggleOn(_ctl[C_ACCENT]));
     if (hasCtl(C_SPELL) && hasCtl(C_RESTORE)) EnableWindow(_ctl[C_RESTORE], toggleOn(_ctl[C_SPELL]));
     for (auto& r : _rows) r.muted = r.ctlId && hasCtl(r.ctlId) && !IsWindowEnabled(_ctl[r.ctlId]);
     if (_page) InvalidateRect(_page, nullptr, FALSE);
@@ -700,6 +712,9 @@ static void buildPage(bool keepScroll = true) {
         toggleRow(t("auto"), t("auto.d"), C_AUTO, prefs::getInt(L"AutoSwitchByTyping", 1) != 0);
         toggleRow(t("french"), t("french.d"), C_FRENCH, frenchOn());
         toggleRow(t("pause"), t("pause.d"), C_PAUSE, prefs::getInt(L"PauseAutoAfterManual", 1) != 0);
+        section(t("sec.accents"));
+        toggleRow(t("accent"), t("accent.d"), C_ACCENT, prefs::getInt(L"AccentHold", 1) != 0);
+        dropdownRow(t("accentms"), t("accentms.d"), C_ACCENTMS, accentDelayLabels(), accentDelayIndex());
         section(t("sec.memory"));
         toggleRow(t("smart"), t("smart.d"), C_SMART, prefs::getInt(L"UseSmartSwitchKey", 1) != 0);
         toggleRow(t("site"), t("site.d"), C_SITE, prefs::getInt(L"SmartSwitchPerSite", 1) != 0);
@@ -874,6 +889,9 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case C_PAUSE: flag(L"PauseAutoAfterManual"); break;
         case C_SMART: flag(L"UseSmartSwitchKey"); break;
         case C_SITE: flag(L"SmartSwitchPerSite"); break;
+        case C_ACCENT: flag(L"AccentHold"); break;
+        case C_ACCENTMS: { int i = popupChoice(_win, c, accentDelayLabels(), accentDelayIndex());
+            if (i >= 0) { prefs::setInt(L"AccentHoldMs", kAccentDelays[i]); core::reloadSettings(); buildPage(); } break; }
         case C_STYLE: { int i = popupChoice(_win, c, {t("style.0"), t("style.1"), t("style.2")}, prefs::getInt(L"TelexStyle", 0));
             if (i >= 0) { prefs::setInt(L"TelexStyle", i); core::reloadSettings(); buildPage(); } break; }
         case C_MARK: { int i = popupChoice(_win, c, {L"hoà, thuý", L"hòa, thúy"}, prefs::getInt(L"ModernOrthography", 1) ? 0 : 1);
@@ -1510,6 +1528,12 @@ void captureShots(HINSTANCE inst, const std::wstring& dir) {
             DestroyWindow(_win);
             for (int s = 0; s < S_COUNT; s++) { openOnboarding(inst, s); ShowWindow(_onbWin, SW_SHOWNOACTIVATE); pump(200); snap(_onbWin, pre + L"guide-" + STEPS[s] + L".png"); DestroyWindow(_onbWin); }
             openAbout(inst); ShowWindow(_aboutWin, SW_SHOWNOACTIVATE); pump(200); snap(_aboutWin, pre + L"about.png"); DestroyWindow(_aboutWin);
+            if (lg == 2) {   // BaKey: the press-and-hold accent picker, as it opens and with a form highlighted
+                accent::setThemeOverride(theme);
+                accent::show(inst, accent::candidates(L'e')); pump(400); snap(accent::window(), pre + L"accent-e.png");
+                accent::show(inst, accent::candidates(L'a')); accent::select(1); pump(400); snap(accent::window(), pre + L"accent-a-selected.png");
+                accent::hide(); accent::setThemeOverride(-1);
+            }
         }
     }
     i18n::overrideLang(-1); _themeOverride = -1; loadPalette();
