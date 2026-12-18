@@ -2122,17 +2122,25 @@ bool vAutoSwitchCheckEnglishWord(const Uint32* keys, const int& count,
     int resultCount;
     Uint32 states[MAX_BUFF];   //the engine's own form of the result, for Backspace after the switch
     int vn = asReplay(keys, count, result, resultCount, NULL, states);
-    //trilingual fork: the French reading keeps a word as typed when the Vietnamese one is rare ("est" not "ét"), or
-    //inside French ("que nos amis"); after English or at the start a common syllable wins ("crypto nos volatile" -> nó)
+    //trilingual fork: in English mode the French reading keeps a word as typed ("Vikey, mais" stays mais), unless the
+    //word right before reads English and the Vietnamese syllable is common ("crypto nos volatile" -> nó)
     if (vFrench) {
         int f = asFrenchLookup(raw);
-        bool inFrench = false;
+        bool afterEnglish = false;
         char praw[AS_KEY_LEN];
+        if (f > en && previousN >= 1 && previousCounts[0] >= 1 && asRawWord(previous[0], previousCounts[0], praw)) {
+            int pf = asFrenchLookup(praw), pe = asEnglishOnlyScore(praw);
+            afterEnglish = pe != AS_MISSING && (pf == AS_MISSING || pe >= pf);
+        }
+        bool inFrench = false;
         if (f > en && previousN >= 1 && previousCounts[0] >= 1 && asRawWord(previous[0], previousCounts[0], praw)) {
             int pf = asFrenchLookup(praw), pe = asEnglishOnlyScore(praw);
             inFrench = pf != AS_MISSING && (pe == AS_MISSING || pf > pe);
         }
-        if (f > en && (inFrench || vn == AS_MISSING || vn < AS_VN_FLOOR)) en = f;
+        //no word before (start, after a comma): French when it is clearly the more common reading (mais 37 vs mái 22,
+        //not nos 27 vs nó 35)
+        bool clearer = vn == AS_MISSING || f >= vn + AS_PREFER;
+        if (f > en && (inFrench || vn == AS_MISSING || vn < AS_VN_FLOOR || (!afterEnglish && clearer))) en = f;
     }
     //word pairs (D30): "cho con bus" -> bú, "the bus" stays
     int pairVote = 0;

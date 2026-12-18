@@ -636,7 +636,8 @@ enum DeadAccent { DA_NONE, DA_ACUTE, DA_GRAVE, DA_CIRC, DA_DIAER, DA_TILDE };
 static DeadAccent _dead = DA_NONE; static DWORD _deadVk = 0; static bool _deadShift = false;
 static bool UsInternational() {
     HWND w = GetForegroundWindow(); HKL hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, nullptr));
-    return ((DWORD_PTR)hkl & 0xFFFFFFFF) == 0xF0010409;   // US-International ("00020409")
+    // US-International ("00020409"), or any layout where ' is a dead key (the HKL of a layout varies with how it was added)
+    return ((DWORD_PTR)hkl & 0xFFFFFFFF) == 0xF0010409 || (MapVirtualKeyExW(VK_OEM_7, MAPVK_VK_TO_CHAR, hkl) & 0x80000000) != 0;
 }
 static DeadAccent DeadAccentOf(DWORD vk, bool shift) {
     if (vk == VK_OEM_7) return shift ? DA_DIAER : DA_ACUTE;
