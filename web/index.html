@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>BaKey · Français, English, Tiếng Việt. Un seul clavier.</title>
 <meta name="description" content="BaKey : tapez en français, en anglais et en vietnamien, mélangés, sans jamais changer de clavier. Gratuit et open source, pour Windows.">
-<meta name="theme-color" content="#0A0A1F">
+<meta name="theme-color" content="#FBFBFD">
 <link rel="canonical" href="https://bakey.dev/">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/assets/bakey.svg" type="image/svg+xml">
@@ -16,100 +16,72 @@
 <meta property="og:description" content="Français, English, Tiếng Việt : BaKey reconnaît chaque mot et bascule tout seul. Gratuit, open source, pour Windows.">
 <meta property="og:image" content="https://bakey.dev/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/fonts/bvp-800-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/bvp-800-vietnamese.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/fonts.css">
 <link rel="stylesheet" href="/css/style.css">
-<script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
-<canvas id="sky" aria-hidden="true"></canvas>
-<div class="spot" aria-hidden="true"></div>
 
-<header class="nav" id="top">
+<header class="nav">
   <div class="wrap nav-in">
-    <a class="brand" href="#top" aria-label="BaKey"><img src="/assets/bakey.svg" alt="" width="34" height="34"><span>Ba<b>Key</b></span></a>
-    <nav class="links">
-      <a href="#demo" data-i18n="nav.demo">Démo</a>
-      <a href="#features" data-i18n="nav.features">Fonctions</a>
+    <a class="brand" href="/" aria-label="BaKey"><img src="/assets/bakey.svg" alt="" width="32" height="32"><span>Ba<b>Key</b></span></a>
+    <nav class="links" aria-label="Sections">
       <a href="#try" data-i18n="nav.try">Essayer</a>
+      <a href="#features" data-i18n="nav.features">Fonctions</a>
       <a href="#faq" data-i18n="nav.faq">FAQ</a>
-      <a href="https://github.com/thanhtran0302/BaKey" class="gh-link" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub<span class="stars" hidden></span></a>
+      <a href="https://github.com/thanhtran0302/BaKey" target="_blank" rel="noopener">GitHub<span class="stars" hidden></span></a>
     </nav>
     <div class="lang-sw" role="group" aria-label="Langue / Language / Ngôn ngữ">
-      <button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="vi">VI</button>
+      <button type="button" data-lang="fr" lang="fr">FR</button><button type="button" data-lang="en" lang="en">EN</button><button type="button" data-lang="vi" lang="vi">VI</button>
     </div>
-    <a class="btn btn-sm dl-link" href="#download" data-i18n="nav.download">Télécharger</a>
+    <a class="btn btn-sm" href="#download" data-i18n="nav.download">Télécharger</a>
   </div>
 </header>
 
 <main>
-<!-- ============ HERO ============ -->
-<section class="hero">
-  <div class="wrap hero-in">
-    <div class="hero-copy">
-      <a class="pill reveal" href="#download"><span class="dot"></span><span data-i18n="hero.pill">Nouveau</span> <b class="ver">v1.1.0</b> <span data-i18n="hero.pill2">pour Windows</span> <span class="arr">→</span></a>
-      <h1 class="reveal"><span class="h1-a" data-i18n="hero.h1a">Trois langues.</span><br><span class="h1-b" data-i18n="hero.h1b">Un seul clavier.</span></h1>
-      <p class="lead reveal" data-i18n="hero.lead">Tapez en <b>français</b>, en <b>anglais</b> et en <b>vietnamien</b>, mélangés, sans jamais changer de clavier. BaKey reconnaît chaque mot pendant que vous tapez et bascule tout seul.</p>
-      <div class="cta reveal">
-        <a class="btn btn-xl dl-main" href="https://github.com/thanhtran0302/BaKey/releases/latest"><svg class="win" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.2 4.5v6.9H3zM11.1 4.4 21 3v8.4h-9.9zM3 12.4h7.2v6.9L3 18.3zM11.1 12.4H21V21l-9.9-1.4z"/></svg><span data-i18n="cta.win">Télécharger pour Windows</span></a>
-        <a class="btn btn-ghost btn-xl" href="https://github.com/thanhtran0302/BaKey" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .25a.75.75 0 01.67.42l1.88 3.8 4.2.61a.75.75 0 01.41 1.28l-3.04 2.96.72 4.18a.75.75 0 01-1.09.8L8 12.27l-3.75 1.98a.75.75 0 01-1.09-.8l.72-4.18L.84 6.31a.75.75 0 01.41-1.28l4.2-.6L7.33.67A.75.75 0 018 .25z"/></svg><span data-i18n="cta.star">Voir sur GitHub</span></a>
-      </div>
-      <p class="fine reveal"><span data-i18n="hero.fine">Gratuit · Open source (GPL-3.0) · Windows 10 et 11 · x64 et ARM64</span></p>
+<section class="hero" aria-labelledby="hero-h">
+  <div class="wrap">
+    <div class="specimen" aria-hidden="true">
+      <p class="word"><span class="word-out"></span><span class="caret"></span><span class="word-tag"></span></p>
+      <div class="keys" id="keys"></div>
     </div>
-
-    <!-- live demo -->
-    <div class="stage reveal" id="demo" aria-label="Démo animée">
-      <div class="win-frame">
-        <div class="win-bar"><img src="/assets/bakey-small.svg" alt="" width="14" height="14"><span data-i18n="demo.title">Message · Bloc-notes</span><i></i><i></i><i class="x"></i></div>
-        <div class="win-body"><p class="demo-out" aria-live="off"></p></div>
-        <div class="win-foot">
-          <span class="keys-label" data-i18n="demo.keys">Touches tapées</span>
-          <code class="demo-raw"></code>
-          <span class="tray" title="BaKey"><b class="tray-key">VI</b></span>
+    <div class="hero-grid">
+      <h1 id="hero-h"><span data-i18n="hero.h1a">Trois langues.</span> <span data-i18n="hero.h1b">Un seul clavier.</span></h1>
+      <div class="hero-side">
+        <p class="lead" data-i18n="hero.lead">Tapez en <b>français</b>, en <b>anglais</b> et en <b>vietnamien</b>, mélangés, sans jamais changer de clavier. BaKey reconnaît chaque mot pendant que vous tapez et bascule tout seul.</p>
+        <div class="cta">
+          <a class="btn dl-main" href="https://github.com/thanhtran0302/BaKey/releases/latest"><span data-i18n="cta.win">Télécharger pour Windows</span></a>
+          <a class="link" href="https://github.com/thanhtran0302/BaKey" target="_blank" rel="noopener" data-i18n="cta.star">Voir le code sur GitHub</a>
         </div>
+        <p class="fine" data-i18n="hero.fine">Gratuit et open source (GPL-3.0). Pour Windows 10 et 11, sur PC x64 ou ARM64.</p>
       </div>
-      <div class="kb-wrap" aria-hidden="true"><div class="kb" id="kb"></div></div>
-      <div class="badges" aria-hidden="true"><span class="b-vi">VI</span><span class="b-fr">FR</span><span class="b-en">EN</span></div>
-    </div>
-  </div>
-
-  <div class="marquee" aria-hidden="true"><div class="mq-track" id="mq"></div></div>
-</section>
-
-<!-- ============ PROBLEM ============ -->
-<section class="problem" id="why">
-  <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="pb.eyebrow">Le problème</p>
-    <h2 class="reveal" data-i18n="pb.h">Un clavier vietnamien normal massacre votre français.</h2>
-    <div class="versus reveal">
-      <div class="vs-col bad">
-        <h3 data-i18n="pb.before">Clavier Telex classique</h3>
-        <p class="vs-text">Je suis <u>dán</u> le train, <u>mái</u> <u>lé</u> amis sont <u>tré</u> en retard. <u>Thé</u> meeting <u>í</u> at 9.</p>
-      </div>
-      <div class="vs-col good">
-        <h3>Ba<b>Key</b></h3>
-        <p class="vs-text">Je suis <em>dans</em> le train, <em>mais</em> <em>les</em> amis sont <em>très</em> en retard. <em>The</em> meeting <em>is</em> at 9. Hẹn gặp ở <em>Hà Nội</em> !</p>
-      </div>
-    </div>
-    <div class="stats">
-      <div class="stat reveal"><b class="count" data-to="7.9" data-dec="1">0</b><span>%</span><p data-i18n="pb.s1">des mots d'un texte français courant deviennent du faux vietnamien avec Telex.</p></div>
-      <div class="stat reveal"><b class="count" data-to="7.3" data-dec="1">0</b><span>%</span><p data-i18n="pb.s2">pour l'anglais. BaKey reconnaît les deux, et laisse le vietnamien tranquille.</p></div>
-      <div class="stat reveal"><b class="count" data-to="0" data-dec="0">0</b><p data-i18n="pb.s3">fois où vous devrez appuyer sur Alt+Z pour changer de langue. Enfin, presque.</p></div>
     </div>
   </div>
 </section>
 
-<!-- ============ PLAYGROUND ============ -->
-<section class="play" id="try">
+<section class="problem" aria-labelledby="pb-h">
   <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="try.eyebrow">À vous de jouer</p>
-    <h2 class="reveal" data-i18n="try.h">Essayez, là, maintenant.</h2>
-    <p class="sub reveal" data-i18n="try.sub">Tapez en Telex et mélangez les langues : <code>treen</code>, <code>truowfng</code>, <code>dans</code>, <code>mais</code>, <code>meeting</code>… Gardez une voyelle appuyée pour le panneau d'accents.</p>
-    <div class="pg reveal">
+    <h2 id="pb-h" data-i18n="pb.h">Un clavier vietnamien normal massacre votre français.</h2>
+    <div class="compare">
+      <p class="row bad"><span class="who" data-i18n="pb.before">Telex classique</span><span class="txt">Je suis <u>dán</u> le train, <u>mái</u> <u>lé</u> amis sont <u>tré</u> en retard. <u>Thé</u> meeting <u>í</u> at 9.</span></p>
+      <p class="row good"><span class="who">BaKey</span><span class="txt">Je suis dans le train, mais les amis sont très en retard. The meeting is at 9. Hẹn gặp ở Hà&nbsp;Nội&nbsp;!</span></p>
+    </div>
+    <p class="stat" data-i18n="pb.stat">Avec Telex, <b>8 %</b> des mots d'un texte français courant deviennent du faux vietnamien, et 7 % pour l'anglais. BaKey reconnaît les deux et laisse votre vietnamien tranquille.</p>
+  </div>
+</section>
+
+<section class="play" id="try" aria-labelledby="try-h">
+  <div class="wrap">
+    <h2 id="try-h" data-i18n="try.h">Essayez, là, maintenant.</h2>
+    <p class="sub" data-i18n="try.sub">Tapez en Telex et mélangez les langues : <code>treen</code>, <code>truowfng</code>, <code>dans</code>, <code>mais</code>, <code>meeting</code>… Gardez une voyelle appuyée pour le panneau d'accents.</p>
+    <div class="pg">
       <div class="pg-bar">
         <div class="mode" role="group" aria-label="Mode">
           <button type="button" class="on" data-mode="vi" data-i18n="try.modeVi">Vietnamien + auto</button>
           <button type="button" data-mode="en" data-i18n="try.modeEn">EN · FR</button>
         </div>
-        <span class="hint"><kbd>Alt</kbd>+<kbd>Z</kbd> <span data-i18n="try.toggle">pour basculer</span></span>
+        <span class="hint"><kbd>Alt</kbd> + <kbd>Z</kbd> <span data-i18n="try.toggle">pour basculer</span></span>
         <div class="pg-actions">
           <button type="button" class="chip" id="pg-sample" data-i18n="try.sample">Exemple</button>
           <button type="button" class="chip" id="pg-clear" data-i18n="try.clear">Effacer</button>
@@ -117,173 +89,120 @@
       </div>
       <div class="pg-box" id="pg-box">
         <textarea id="pg-in" class="pg-in" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Zone de test"></textarea>
-        <div class="pg-out" id="pg-out"><span class="ph" data-i18n="try.ph">Cliquez ici et tapez…</span></div>
+        <div class="pg-out" id="pg-out"></div>
         <div class="picker" id="picker" hidden></div>
       </div>
       <div class="pg-foot">
-        <span><i class="lg vi"></i> <span data-i18n="try.lvi">vietnamien</span></span>
-        <span><i class="lg fr"></i> <span data-i18n="try.lfr">français</span></span>
-        <span><i class="lg en"></i> <span data-i18n="try.len">anglais</span></span>
+        <span class="legend"><i class="lg vi"></i><span data-i18n="try.lvi">vietnamien</span></span>
+        <span class="legend"><i class="lg fr"></i><span data-i18n="try.lfr">français</span></span>
+        <span class="legend"><i class="lg en"></i><span data-i18n="try.len">anglais</span></span>
         <span class="raw-wrap"><span data-i18n="try.raw">Touches :</span> <code id="pg-raw"></code></span>
       </div>
-      <p class="note" data-i18n="try.note">Version simplifiée pour le web. Le vrai moteur de BaKey s'appuie sur des dictionnaires de plusieurs centaines de milliers de mots et sur le contexte.</p>
     </div>
+    <p class="note" data-i18n="try.note">Version simplifiée pour le web. Le vrai moteur de BaKey s'appuie sur des dictionnaires de plusieurs centaines de milliers de mots et sur le contexte.</p>
   </div>
 </section>
 
-<!-- ============ FEATURES ============ -->
-<section class="features" id="features">
+<section class="features" id="features" aria-labelledby="f-h">
   <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="f.eyebrow">Fonctions</p>
-    <h2 class="reveal" data-i18n="f.h">Tout ce qu'il faut. Rien qui gêne.</h2>
-    <div class="bento">
-      <article class="card c-big tilt reveal">
-        <div class="ico">⇄</div>
-        <h3 data-i18n="f.auto.h">Bascule automatique</h3>
-        <p data-i18n="f.auto.p">Vous tapez en Telex comme d'habitude. Un mot français ou anglais arrive : BaKey le remet tel que vous l'avez tapé. Même le mot d'avant : <code>Nó amis</code> devient <code>Nos amis</code>.</p>
-        <div class="flip-demo" aria-hidden="true"><span class="fd" data-a="mái" data-b="mais"></span><span class="fd" data-a="dán" data-b="dans"></span><span class="fd" data-a="treen" data-b="trên"></span><span class="fd" data-a="í" data-b="is"></span></div>
-      </article>
-      <article class="card tilt reveal">
-        <div class="ico">é</div>
-        <h3 data-i18n="f.accent.h">Panneau d'accents</h3>
-        <p data-i18n="f.accent.p">Gardez une lettre appuyée, choisissez l'accent avec 1 à 9. Comme sur Mac.</p>
-        <div class="mini-picker" aria-hidden="true"><span>é<i>1</i></span><span>è<i>2</i></span><span class="sel">ê<i>3</i></span><span>ë<i>4</i></span><span>ē<i>5</i></span></div>
-      </article>
-      <article class="card tilt reveal">
-        <div class="ico">´</div>
-        <h3 data-i18n="f.dead.h">Touches mortes</h3>
-        <p data-i18n="f.dead.p">Clavier US-International ? Les touches <kbd>'</kbd> <kbd>`</kbd> <kbd>^</kbd> <kbd>"</kbd> <kbd>~</kbd> marchent avec Telex sans se battre.</p>
-      </article>
-      <article class="card c-code tilt reveal">
-        <div class="ico">&lt;/&gt;</div>
-        <h3 data-i18n="f.code.h">Pensé pour le code</h3>
-        <p data-i18n="f.code.p"><code>var</code>, <code>const</code>, <code>git push</code>, <code>obj.dir</code> et <code>my_var</code> ne sont jamais touchés.</p>
-        <pre class="code" aria-hidden="true"><span class="k">const</span> <span class="v">dir</span> = <span class="s">"Hà Nội"</span>;
-<span class="c">// git push --force-with-lease</span>
-<span class="k">var</span> <span class="v">my_var</span> = obj.<span class="v">dir</span>;</pre>
-      </article>
-      <article class="card tilt reveal">
-        <div class="ico">⌫</div>
-        <h3 data-i18n="f.undo.h">Annuler d'un geste</h3>
-        <p data-i18n="f.undo.p">Retour arrière juste après une correction automatique la défait. Vous gardez la main.</p>
-      </article>
-      <article class="card tilt reveal">
-        <div class="ico">◎</div>
-        <h3 data-i18n="f.mem.h">Se souvient de tout</h3>
-        <p data-i18n="f.mem.p">La langue de chaque application et de chaque site web : Zalo en vietnamien, VS Code en anglais.</p>
-      </article>
-      <article class="card tilt reveal">
-        <div class="ico"><span class="tray-mini">VI</span></div>
-        <h3 data-i18n="f.tray.h">Discret</h3>
-        <p data-i18n="f.tray.p"><b>VI</b> en violet près de l'horloge quand vous tapez en vietnamien, <b>EN</b> sinon. <kbd>Alt</kbd>+<kbd>Z</kbd> pour basculer à la main.</p>
-      </article>
-      <article class="card tilt reveal">
-        <div class="ico">Aa</div>
-        <h3 data-i18n="f.telex.h">Telex, à votre façon</h3>
-        <p data-i18n="f.telex.p">Moderne ou classique (<i>hoà</i> / <i>hòa</i>), vérification de l'orthographe, emoji, applications exclues.</p>
-      </article>
-      <article class="card c-wide tilt reveal">
-        <div class="ico">↻</div>
-        <h3 data-i18n="f.ui.h">Une app jolie, en trois langues</h3>
-        <p data-i18n="f.ui.p">Interface en français, anglais et vietnamien, claire ou sombre selon Windows. Mises à jour automatiques, installation sans droits d'administrateur.</p>
-      </article>
+    <h2 id="f-h" data-i18n="f.h">Tout ce qu'il faut. Rien qui gêne.</h2>
+    <div class="flist">
+      <div class="f"><h3 data-i18n="f.auto.h">Bascule automatique</h3><p data-i18n="f.auto.p">Vous tapez en Telex comme d'habitude. Un mot français ou anglais arrive : BaKey le remet tel que vous l'avez tapé. Même le mot d'avant : <code>Nó amis</code> devient <code>Nos amis</code>.</p></div>
+      <div class="f"><h3 data-i18n="f.accent.h">Panneau d'accents</h3><p data-i18n="f.accent.p">Gardez une lettre appuyée, choisissez l'accent avec 1 à 9. Comme sur Mac.</p>
+        <div class="ex" aria-hidden="true"><span class="cap">E</span><span class="pick"><span>é<i>1</i></span><span>è<i>2</i></span><span class="sel">ê<i>3</i></span><span>ë<i>4</i></span></span></div></div>
+      <div class="f"><h3 data-i18n="f.dead.h">Touches mortes</h3><p data-i18n="f.dead.p">Clavier US-International ? Les touches <kbd>'</kbd> <kbd>`</kbd> <kbd>^</kbd> <kbd>"</kbd> <kbd>~</kbd> marchent avec Telex sans se battre.</p></div>
+      <div class="f"><h3 data-i18n="f.code.h">Pensé pour le code</h3><p data-i18n="f.code.p"><code>var</code>, <code>const</code>, <code>git push</code>, <code>obj.dir</code> et <code>my_var</code> ne sont jamais touchés.</p></div>
+      <div class="f"><h3 data-i18n="f.undo.h">Annuler d'un geste</h3><p data-i18n="f.undo.p">Retour arrière juste après une correction automatique la défait. Vous gardez la main.</p></div>
+      <div class="f"><h3 data-i18n="f.mem.h">Se souvient de tout</h3><p data-i18n="f.mem.p">La langue de chaque application et de chaque site web : Zalo en vietnamien, VS Code en anglais.</p></div>
+      <div class="f"><h3 data-i18n="f.tray.h">Discret</h3><p data-i18n="f.tray.p"><b>VI</b> en violet près de l'horloge quand vous tapez en vietnamien, <b>EN</b> sinon. <kbd>Alt</kbd>+<kbd>Z</kbd> pour basculer à la main.</p></div>
+      <div class="f"><h3 data-i18n="f.telex.h">Telex, à votre façon</h3><p data-i18n="f.telex.p">Moderne ou classique (<i>hoà</i> / <i>hòa</i>), vérification de l'orthographe, emoji, applications exclues.</p></div>
     </div>
   </div>
 </section>
 
-<!-- ============ SHOWCASE ============ -->
-<section class="show" id="shots">
+<section class="show" aria-labelledby="s-h">
   <div class="wrap">
-    <p class="eyebrow reveal" data-i18n="s.eyebrow">L'application</p>
-    <h2 class="reveal" data-i18n="s.h">Belle, claire, et elle parle votre langue.</h2>
-    <div class="tabs reveal" role="tablist">
-      <button type="button" role="tab" class="on" data-shot="main-general" data-i18n="s.t1">Général</button>
-      <button type="button" role="tab" data-shot="main-accents" data-i18n="s.t2">Accents</button>
-      <button type="button" role="tab" data-shot="guide-welcome" data-i18n="s.t3">Bienvenue</button>
-      <button type="button" role="tab" data-shot="dark-main-auto" data-i18n="s.t4">Mode sombre</button>
+    <div class="show-head">
+      <h2 id="s-h" data-i18n="s.h">Belle, claire, et elle parle votre langue.</h2>
+      <p class="sub" data-i18n="f.ui.p">Interface en français, anglais et vietnamien, claire ou sombre selon Windows. Mises à jour automatiques, installation sans droits d'administrateur.</p>
     </div>
-    <div class="shot-stage reveal">
-      <div class="glow"></div>
-      <img id="shot" src="/assets/shots/fr-main-general.webp" width="876" height="659" alt="Réglages de BaKey" loading="lazy">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" class="on" data-shot="main-general" data-i18n="s.t1">Général</button>
+      <button type="button" role="tab" aria-selected="false" data-shot="main-accents" data-i18n="s.t2">Accents</button>
+      <button type="button" role="tab" aria-selected="false" data-shot="guide-welcome" data-i18n="s.t3">Bienvenue</button>
+      <button type="button" role="tab" aria-selected="false" data-shot="dark-main-auto" data-i18n="s.t4">Mode sombre</button>
     </div>
+    <div class="shot-frame"><img id="shot" src="/assets/shots/fr-main-general.webp" width="876" height="659" alt="Réglages de BaKey" loading="lazy"></div>
   </div>
 </section>
 
-<!-- ============ DOWNLOAD ============ -->
-<section class="download" id="download">
-  <div class="wrap">
-    <div class="dl-card reveal">
-      <img class="dl-logo" src="/assets/bakey.svg" alt="" width="120" height="120">
-      <h2 data-i18n="d.h">Prêt à taper en trois langues ?</h2>
-      <p class="sub" data-i18n="d.sub">Installation en 10 secondes, pour votre compte, sans droits d'administrateur. BaKey se met à jour tout seul.</p>
-      <a class="btn btn-xl btn-glow dl-main" href="https://github.com/thanhtran0302/BaKey/releases/latest"><svg class="win" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.2 4.5v6.9H3zM11.1 4.4 21 3v8.4h-9.9zM3 12.4h7.2v6.9L3 18.3zM11.1 12.4H21V21l-9.9-1.4z"/></svg><span data-i18n="cta.win">Télécharger pour Windows</span></a>
-      <p class="dl-meta"><span class="dl-file">BaKey · x64</span> · <span class="dl-size"></span> <span class="dl-date"></span></p>
-      <div class="dl-alt">
-        <a class="alt" data-asset="x64-Setup.exe" href="https://github.com/thanhtran0302/BaKey/releases/latest"><b>x64</b> <span data-i18n="d.installer">Installeur</span></a>
-        <a class="alt" data-asset="arm64-Setup.exe" href="https://github.com/thanhtran0302/BaKey/releases/latest"><b>ARM64</b> <span data-i18n="d.installer">Installeur</span></a>
-        <a class="alt" data-asset="x64-portable.zip" href="https://github.com/thanhtran0302/BaKey/releases/latest"><b>x64</b> <span data-i18n="d.portable">Portable</span></a>
-        <a class="alt" data-asset="arm64-portable.zip" href="https://github.com/thanhtran0302/BaKey/releases/latest"><b>ARM64</b> <span data-i18n="d.portable">Portable</span></a>
-      </div>
-      <p class="not-win" hidden><span data-i18n="d.notwin">BaKey tourne sur Windows. Vous lisez ceci depuis un autre appareil ? Gardez le lien pour plus tard :</span> <button type="button" class="chip" id="copy-link" data-i18n="d.copy">Copier le lien</button></p>
-      <ol class="steps">
-        <li><b>1</b><span data-i18n="d.st1">Téléchargez et lancez l'installeur.</span></li>
-        <li><b>2</b><span data-i18n="d.st2">BaKey apparaît près de l'horloge : <i class="tray-mini">VI</i></span></li>
-        <li><b>3</b><span data-i18n="d.st3">Tapez. C'est tout.</span></li>
-      </ol>
-      <p class="fine"><a href="https://github.com/thanhtran0302/BaKey/releases" target="_blank" rel="noopener" data-i18n="d.all">Toutes les versions et notes de version</a></p>
-    </div>
-  </div>
-</section>
-
-<!-- ============ OPEN SOURCE ============ -->
-<section class="oss" id="oss">
-  <div class="wrap oss-in">
+<section class="download" id="download" aria-labelledby="d-h">
+  <div class="wrap dl-grid">
     <div>
-      <p class="eyebrow reveal" data-i18n="o.eyebrow">Open source</p>
-      <h2 class="reveal" data-i18n="o.h">Libre. Gratuit. Pour toujours.</h2>
-      <p class="sub reveal" data-i18n="o.p">BaKey est sous licence GPL-3.0. Le code est sur GitHub : lisez-le, compilez-le, améliorez-le. Aucune donnée ne quitte votre ordinateur : tout se passe en local.</p>
-      <div class="cta reveal">
-        <a class="btn btn-ghost" href="https://github.com/thanhtran0302/BaKey" target="_blank" rel="noopener" data-i18n="o.code">Code source</a>
-        <a class="btn btn-ghost" href="https://github.com/thanhtran0302/BaKey/blob/main/TRILINGUE.md" target="_blank" rel="noopener" data-i18n="o.how">Comment ça marche</a>
-        <a class="btn btn-ghost" href="https://github.com/thanhtran0302/BaKey/issues" target="_blank" rel="noopener" data-i18n="o.bug">Signaler un problème</a>
-      </div>
+      <h2 id="d-h" data-i18n="d.h">Prêt à taper en trois langues ?</h2>
+      <p class="sub" data-i18n="d.sub">Installation en 10 secondes, pour votre compte, sans droits d'administrateur. BaKey se met à jour tout seul.</p>
+      <a class="btn btn-lg dl-main" href="https://github.com/thanhtran0302/BaKey/releases/latest"><span data-i18n="cta.win">Télécharger pour Windows</span></a>
+      <p class="dl-meta"><span class="dl-file">BaKey x64</span><span class="dl-size"></span><span class="dl-date"></span></p>
+      <p class="dl-alt"><span data-i18n="d.other">Autres fichiers :</span>
+        <a data-asset="arm64-Setup.exe" href="https://github.com/thanhtran0302/BaKey/releases/latest"><span data-i18n="d.arm">installeur ARM64</span></a>,
+        <a data-asset="x64-portable.zip" href="https://github.com/thanhtran0302/BaKey/releases/latest"><span data-i18n="d.px64">portable x64</span></a>,
+        <a data-asset="arm64-portable.zip" href="https://github.com/thanhtran0302/BaKey/releases/latest"><span data-i18n="d.parm">portable ARM64</span></a>,
+        <a data-asset="x64-Setup.exe" href="https://github.com/thanhtran0302/BaKey/releases/latest"><span data-i18n="d.x64">installeur x64</span></a>.
+        <a href="https://github.com/thanhtran0302/BaKey/releases" target="_blank" rel="noopener" data-i18n="d.all">Toutes les versions et notes de version</a>.</p>
+      <p class="not-win" hidden><span data-i18n="d.notwin">BaKey tourne sur Windows. Vous lisez ceci depuis un autre appareil ? Gardez le lien pour plus tard :</span> <button type="button" class="chip" id="copy-link" data-i18n="d.copy">Copier le lien</button></p>
     </div>
-    <div class="credits reveal">
+    <ol class="steps">
+      <li><span data-i18n="d.st1">Téléchargez et lancez l'installeur.</span></li>
+      <li><span data-i18n="d.st2">BaKey apparaît près de l'horloge : <i class="tray-mini">VI</i></span></li>
+      <li><span data-i18n="d.st3">Tapez. C'est tout.</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="oss" aria-labelledby="o-h">
+  <div class="wrap oss-grid">
+    <div>
+      <h2 id="o-h" data-i18n="o.h">Libre. Gratuit. Pour toujours.</h2>
+      <p class="sub" data-i18n="o.p">BaKey est sous licence GPL-3.0. Le code est sur GitHub : lisez-le, compilez-le, améliorez-le. Aucune donnée ne quitte votre ordinateur : tout se passe en local.</p>
+      <p class="links-row">
+        <a class="link" href="https://github.com/thanhtran0302/BaKey" target="_blank" rel="noopener" data-i18n="o.code">Code source</a>
+        <a class="link" href="https://github.com/thanhtran0302/BaKey/blob/main/TRILINGUE.md" target="_blank" rel="noopener" data-i18n="o.how">Comment ça marche</a>
+        <a class="link" href="https://github.com/thanhtran0302/BaKey/issues" target="_blank" rel="noopener" data-i18n="o.bug">Signaler un problème</a>
+      </p>
+    </div>
+    <div class="credits">
       <h3 data-i18n="o.thanks">Sur les épaules de géants</h3>
-      <a class="cred" href="https://github.com/tonyminibot/Vikey" target="_blank" rel="noopener"><b>Vikey</b><span data-i18n="o.vikey">par Tony Dinh. BaKey en est un fork : le moteur Telex, la bascule anglais ↔ vietnamien et l'app viennent de là.</span></a>
-      <a class="cred" href="https://github.com/tuyenvm/OpenKey" target="_blank" rel="noopener"><b>OpenKey</b><span data-i18n="o.openkey">par Mai Vũ Tuyên, à l'origine de Vikey.</span></a>
-      <p class="made"><span data-i18n="o.made">Fait avec ♥ par</span> <b>Thanh Tran</b>.</p>
+      <p><a href="https://github.com/tonyminibot/Vikey" target="_blank" rel="noopener"><b>Vikey</b></a> <span data-i18n="o.vikey">par Tony Dinh. BaKey en est un fork : le moteur Telex, la bascule anglais ↔ vietnamien et l'app viennent de là.</span></p>
+      <p><a href="https://github.com/tuyenvm/OpenKey" target="_blank" rel="noopener"><b>OpenKey</b></a> <span data-i18n="o.openkey">par Mai Vũ Tuyên, à l'origine de Vikey.</span></p>
+      <p class="made"><span data-i18n="o.made">Fait avec ♥ par</span> Thanh Tran.</p>
     </div>
   </div>
 </section>
 
-<!-- ============ FAQ ============ -->
-<section class="faq" id="faq">
-  <div class="wrap narrow">
-    <p class="eyebrow reveal" data-i18n="q.eyebrow">FAQ</p>
-    <h2 class="reveal" data-i18n="q.h">Questions fréquentes</h2>
-    <details class="reveal"><summary data-i18n="q.1q">Pourquoi « BaKey » ?</summary><p data-i18n="q.1a">« Ba » veut dire « trois » en vietnamien. Trois langues, une touche. Les trois points sous le « Ba » du logo, c'est ça.</p></details>
-    <details class="reveal"><summary data-i18n="q.2q">Je dois changer de disposition de clavier ?</summary><p data-i18n="q.2a">Non. BaKey marche avec un clavier anglais (US) ou US-International. Les accents français se tapent avec les touches mortes ou avec le panneau d'accents (appui long).</p></details>
-    <details class="reveal"><summary data-i18n="q.3q">Et si BaKey se trompe de langue ?</summary><p data-i18n="q.3a">Appuyez sur Retour arrière juste après la correction : elle est annulée. Alt+Z bascule à la main, et BaKey respecte votre choix pendant 5 secondes.</p></details>
-    <details class="reveal"><summary data-i18n="q.4q">Il y a une version Mac ?</summary><p data-i18n="q.4a">Pour l'instant BaKey est pour Windows 10 et 11 (x64 et ARM64). Suivez le dépôt GitHub pour être prévenu de la suite.</p></details>
-    <details class="reveal"><summary data-i18n="q.5q">Windows affiche un avertissement SmartScreen</summary><p data-i18n="q.5a">BaKey est récent et pas encore connu de SmartScreen. Cliquez sur « Informations complémentaires » puis « Exécuter quand même ». Le code est public sur GitHub.</p></details>
-    <details class="reveal"><summary data-i18n="q.6q">J'ai déjà Vikey, ça pose problème ?</summary><p data-i18n="q.6a">BaKey reprend vos réglages Vikey et propose de fermer Vikey au lancement, pour que les deux ne modifient pas chaque mot deux fois.</p></details>
-    <details class="reveal"><summary data-i18n="q.7q">Mes frappes partent quelque part ?</summary><p data-i18n="q.7a">Non. Tout est calculé sur votre ordinateur. BaKey ne contacte GitHub que pour vérifier les mises à jour.</p></details>
+<section class="faq" id="faq" aria-labelledby="q-h">
+  <div class="wrap">
+    <h2 id="q-h" data-i18n="q.h">Questions fréquentes</h2>
+    <details><summary data-i18n="q.1q">Pourquoi « BaKey » ?</summary><p data-i18n="q.1a">« Ba » veut dire « trois » en vietnamien. Trois langues, une touche. Les trois points sous le « Ba » du logo, c'est ça.</p></details>
+    <details><summary data-i18n="q.2q">Je dois changer de disposition de clavier ?</summary><p data-i18n="q.2a">Non. BaKey marche avec un clavier anglais (US) ou US-International. Les accents français se tapent avec les touches mortes ou avec le panneau d'accents (appui long).</p></details>
+    <details><summary data-i18n="q.3q">Et si BaKey se trompe de langue ?</summary><p data-i18n="q.3a">Appuyez sur Retour arrière juste après la correction : elle est annulée. Alt+Z bascule à la main, et BaKey respecte votre choix pendant 5 secondes.</p></details>
+    <details><summary data-i18n="q.4q">Il y a une version Mac ?</summary><p data-i18n="q.4a">Pour l'instant BaKey est pour Windows 10 et 11 (x64 et ARM64). Suivez le dépôt GitHub pour être prévenu de la suite.</p></details>
+    <details><summary data-i18n="q.5q">Windows affiche un avertissement SmartScreen</summary><p data-i18n="q.5a">BaKey est récent et pas encore connu de SmartScreen. Cliquez sur « Informations complémentaires » puis « Exécuter quand même ». Le code est public sur GitHub.</p></details>
+    <details><summary data-i18n="q.6q">J'ai déjà Vikey, ça pose problème ?</summary><p data-i18n="q.6a">BaKey reprend vos réglages Vikey et propose de fermer Vikey au lancement, pour que les deux ne modifient pas chaque mot deux fois.</p></details>
+    <details><summary data-i18n="q.7q">Mes frappes partent quelque part ?</summary><p data-i18n="q.7a">Non. Tout est calculé sur votre ordinateur. BaKey ne contacte GitHub que pour vérifier les mises à jour.</p></details>
   </div>
 </section>
 </main>
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <a class="brand" href="#top"><img src="/assets/bakey.svg" alt="" width="28" height="28"><span>Ba<b>Key</b></span></a>
-    <p class="tagline">Français · English · Tiếng Việt</p>
-    <nav>
+    <a class="brand" href="/"><img src="/assets/bakey.svg" alt="" width="26" height="26"><span>Ba<b>Key</b></span></a>
+    <nav aria-label="Liens">
       <a href="https://github.com/thanhtran0302/BaKey" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/thanhtran0302/BaKey/releases" target="_blank" rel="noopener" data-i18n="ft.rel">Versions</a>
       <a href="https://github.com/thanhtran0302/BaKey/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>
       <a href="https://github.com/thanhtran0302/BaKey/blob/main/ACKNOWLEDGEMENTS.md" target="_blank" rel="noopener" data-i18n="ft.ack">Remerciements</a>
     </nav>
-    <p class="copy">© <span id="yr">2026</span> Thanh Tran · <span data-i18n="ft.egg">Psst : tapez « bakey » n'importe où.</span></p>
+    <p class="copy">© <span id="yr">2026</span> Thanh Tran</p>
   </div>
 </footer>
 
