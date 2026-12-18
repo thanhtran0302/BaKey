@@ -248,7 +248,7 @@ static const Row ROWS[] = {
     // ---- updater (Updater.cpp) ----
     {"upd.dl_fail", {L"Không tải được bản cập nhật.", L"Couldn't download the update.", L"Impossible de télécharger la mise à jour."}},
     {"upd.size", {L"File tải về không đúng kích thước.", L"The downloaded file has the wrong size.", L"Le fichier téléchargé n'a pas la bonne taille."}},
-    {"upd.sig", {L"Chữ ký của bản cập nhật không hợp lệ.", L"The update's signature isn't valid.", L"La signature de la mise à jour n'est pas valide."}},
+    {"upd.sig", {L"File tải về không phải là bộ cài BaKey.", L"The downloaded file isn't a BaKey installer.", L"Le fichier téléchargé n'est pas un programme d'installation de BaKey."}},
     {"upd.write", {L"Không ghi được file cập nhật.", L"Couldn't save the update file.", L"Impossible d'enregistrer le fichier de mise à jour."}},
     {"upd.check_fail", {L"Không kiểm tra được cập nhật. Kiểm tra kết nối mạng rồi thử lại.", L"Couldn't check for updates. Check your network connection and try again.", L"Impossible de rechercher les mises à jour. Vérifiez votre connexion réseau et réessayez."}},
     {"upd.latest", {L"Bạn đang dùng bản mới nhất ({0}).", L"You have the latest version ({0}).", L"Vous avez la dernière version ({0})."}},

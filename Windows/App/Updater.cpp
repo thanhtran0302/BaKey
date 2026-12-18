@@ -27,11 +27,11 @@ static const wchar_t* ARCH = L"arm64";
 #else
 static const wchar_t* ARCH = L"x64";
 #endif
-// Sparkle public key (App/Info.plist SUPublicEDKey), base64
-static const char* PUBKEY_B64 = "HieG7HYkZUv8/R1Ve/+QdvpSUw4nL39th5T9FDnsh5U=";
-static const wchar_t* DEFAULT_FEED = L"https://vikey.app/appcast.xml";
+// BaKey's releases on GitHub: the newest one, with an installer per architecture (BaKey-<version>-<arch>-Setup.exe),
+// published by the "Publier BaKey" workflow (.github/workflows/bakey-release.yml).
+static const wchar_t* DEFAULT_FEED = L"https://api.github.com/repos/thanhtran0302/BaKey/releases/latest";
 
-struct Release { std::wstring version, url, signature, notes; unsigned long long length = 0; };
+struct Release { std::wstring version, url, notes; unsigned long long length = 0; };
 static HWND _owner;
 static std::atomic<bool> _busy{false};
 static bool _manual = false;
@@ -40,12 +40,6 @@ static std::wstring _pendingPath;      // a downloaded + verified installer
 static std::wstring _lastError;
 
 // ---- helpers -------------------------------------------------------------------------------------
-static std::vector<unsigned char> b64decode(const std::string& s) {
-    static const std::string T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::vector<unsigned char> out; int val = 0, bits = -8;
-    for (char c : s) { if (c == '=') break; size_t p = T.find(c); if (p == std::string::npos) continue; val = (val << 6) | (int)p; bits += 6; if (bits >= 0) { out.push_back((unsigned char)((val >> bits) & 0xFF)); bits -= 8; } }
-    return out;
-}
 static std::string narrow(const std::wstring& w) { int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr); std::string s(n, 0); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr); return s; }
 static std::wstring widen(const std::string& s) { int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0); std::wstring w(n, 0); MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n); return w; }
 /// "1.0.14" vs "1.0.9": numeric per part
@@ -77,11 +71,11 @@ static std::wstring stripHtml(const std::string& html) {
 }
 
 // ---- HTTP (WinHTTP) ------------------------------------------------------------------------------
-static bool httpGet(const std::wstring& url, std::vector<unsigned char>& out, unsigned long long maxBytes = 200ull << 20) {
+static bool httpGet(const std::wstring& url, std::vector<unsigned char>& out, unsigned long long maxBytes = 200ull << 20, DWORD* statusOut = nullptr) {
     out.clear();
     URL_COMPONENTS uc = {sizeof(uc)}; wchar_t host[256], path[2048]; uc.lpszHostName = host; uc.dwHostNameLength = 256; uc.lpszUrlPath = path; uc.dwUrlPathLength = 2048;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
-    HINTERNET s = WinHttpOpen(L"Vikey/" VIKEY_VERSION, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET s = WinHttpOpen(L"BaKey/" VIKEY_W(VIKEY_VERSION), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) return false;
     bool ok = false;
     HINTERNET c = WinHttpConnect(s, host, uc.nPort, 0);
@@ -89,6 +83,7 @@ static bool httpGet(const std::wstring& url, std::vector<unsigned char>& out, un
     if (r && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr)) {
         DWORD status = 0, sl = sizeof(status);
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sl, WINHTTP_NO_HEADER_INDEX);
+        if (statusOut) *statusOut = status;
         if (status == 200) {
             ok = true; DWORD avail = 0;
             while (WinHttpQueryDataAvailable(r, &avail) && avail) {
@@ -102,36 +97,46 @@ static bool httpGet(const std::wstring& url, std::vector<unsigned char>& out, un
     return ok;
 }
 
-// ---- feed -------------------------------------------------------------------------------------
-static std::wstring feedUrl() { std::wstring u = prefs::getString(L"AppcastURL", L""); return u.empty() ? DEFAULT_FEED : u; }
-/// The newest Windows release for this architecture in the feed; false when the feed has none.
-static bool newestInFeed(const std::string& xml, Release& best) {
-    bool any = false; size_t p = 0;
-    while ((p = xml.find("<item>", p)) != std::string::npos) {
-        size_t e = xml.find("</item>", p); if (e == std::string::npos) break;
-        std::string item = xml.substr(p, e - p); p = e;
-        size_t q = 0;
-        while ((q = item.find("<enclosure", q)) != std::string::npos) {
-            size_t qe = item.find('>', q); std::string tag = item.substr(q, qe - q); q = qe;
-            if (attr(tag, "sparkle:os") != L"windows" || attr(tag, "vikey:arch") != ARCH) continue;
-            Release r; r.url = attr(tag, "url"); r.signature = attr(tag, "sparkle:edSignature"); r.length = _wtoi64(attr(tag, "length").c_str());
-            r.version = widen(element(item, "sparkle:shortVersionString")); if (r.version.empty()) r.version = widen(element(item, "sparkle:version"));
-            r.notes = stripHtml(element(item, "description"));
-            if (!any || compareVersions(r.version, best.version) > 0) { best = r; any = true; }
-        }
+// ---- feed: GitHub's "latest release" JSON ------------------------------------------------------
+static std::wstring feedUrl() { std::wstring u = prefs::getString(L"UpdateFeedURL", L""); return u.empty() ? DEFAULT_FEED : u; }
+/// The JSON string that follows `"key":` from `from` on (escapes decoded); npos-safe.
+static std::string jsonString(const std::string& j, const char* key, size_t from = 0) {
+    std::string k = std::string("\"") + key + "\":"; size_t p = j.find(k, from); if (p == std::string::npos) return "";
+    p += k.size(); while (p < j.size() && j[p] == ' ') p++;
+    if (p >= j.size() || j[p] != '"') return "";
+    std::string out; size_t e = p + 1;
+    for (; e < j.size() && j[e] != '"'; e++) {
+        if (j[e] != '\\' || e + 1 >= j.size()) { out += j[e]; continue; }
+        char c = j[++e];
+        if (c == 'n') out += '\n'; else if (c == 'r') {} else if (c == 't') out += ' ';
+        else if (c == 'u' && e + 4 < j.size()) { unsigned v = (unsigned)strtoul(j.substr(e + 1, 4).c_str(), nullptr, 16); e += 4;
+            if (v < 0x80) out += (char)v; else if (v < 0x800) { out += (char)(0xC0 | (v >> 6)); out += (char)(0x80 | (v & 0x3F)); }
+            else { out += (char)(0xE0 | (v >> 12)); out += (char)(0x80 | ((v >> 6) & 0x3F)); out += (char)(0x80 | (v & 0x3F)); } }
+        else out += c;
     }
-    return any;
+    return out;
 }
-/// Sparkle's EdDSA signature: ed25519 over the whole file, base64.
-static bool verify(const std::vector<unsigned char>& file, const std::wstring& sigB64) {
-    std::vector<unsigned char> sig = b64decode(narrow(sigB64)), pk = b64decode(PUBKEY_B64);
-    if (sig.size() != 64 || pk.size() != 32) return false;
-    std::vector<unsigned char> sm(sig); sm.insert(sm.end(), file.begin(), file.end());
-    std::vector<unsigned char> m(sm.size()); unsigned long long mlen = 0;
-    return crypto_sign_open(m.data(), &mlen, sm.data(), sm.size(), pk.data()) == 0;
+/// The release's version (tag "v1.2.0" → "1.2.0") and this architecture's installer; false when it has none.
+static bool releaseFromJson(const std::string& j, Release& r) {
+    std::string tag = jsonString(j, "tag_name"); if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
+    if (tag.empty()) return false;
+    r.version = widen(tag);
+    std::wstring notes = widen(jsonString(j, "body")); if (notes.size() > 700) notes = notes.substr(0, 700) + L"…";
+    r.notes = notes;
+    std::string want = "BaKey-" + tag + "-" + narrow(ARCH) + "-Setup.exe";
+    size_t at = std::string::npos;   // the asset whose name is exactly the installer's
+    for (size_t p = j.find("\"name\":"); p != std::string::npos; p = j.find("\"name\":", p + 1))
+        if (jsonString(j, "name", p) == want) { at = p; break; }
+    if (at == std::string::npos) return false;
+    size_t sz = j.find("\"size\":", at); if (sz != std::string::npos) r.length = _strtoui64(j.c_str() + sz + 7, nullptr, 10);
+    std::string url = jsonString(j, "browser_download_url", at);
+    // only from GitHub, over HTTPS
+    if (url.rfind("https://github.com/thanhtran0302/BaKey/releases/download/", 0) != 0) return false;
+    r.url = widen(url);
+    return true;
 }
 static std::wstring updatesDir() { std::wstring d = prefs::appDataDir() + L"\\updates"; CreateDirectoryW(d.c_str(), nullptr); return d; }
-static std::wstring installerPath(const Release& r) { return updatesDir() + L"\\Vikey-" + r.version + L"-" + ARCH + L"-Setup.exe"; }
+static std::wstring installerPath(const Release& r) { return updatesDir() + L"\\BaKey-" + r.version + L"-" + ARCH + L"-Setup.exe"; }
 static void rememberPending(const std::wstring& path, const std::wstring& version) { prefs::setString(L"PendingUpdatePath", path.c_str()); prefs::setString(L"PendingUpdateVersion", version.c_str()); _pendingPath = path; }
 static void forgetPending() { prefs::remove(L"PendingUpdatePath"); prefs::remove(L"PendingUpdateVersion"); _pendingPath.clear(); }
 
@@ -141,7 +146,7 @@ static bool download(const Release& r) {
     std::vector<unsigned char> file;
     if (!httpGet(r.url, file)) { _lastError = i18n::t("upd.dl_fail"); return false; }
     if (r.length && file.size() != r.length) { _lastError = i18n::t("upd.size"); return false; }
-    if (!verify(file, r.signature)) { _lastError = i18n::t("upd.sig"); return false; }
+    if (file.size() < 2 || file[0] != 'M' || file[1] != 'Z') { _lastError = i18n::t("upd.sig"); return false; }   // a Windows program, not an error page
     std::ofstream f(path, std::ios::binary); f.write((const char*)file.data(), file.size()); f.close();
     if (!f) { _lastError = i18n::t("upd.write"); return false; }
     rememberPending(path, r.version);
@@ -155,11 +160,11 @@ static bool runInstaller(const std::wstring& path, bool silent) {
 
 // ---- checks ---------------------------------------------------------------------------------------
 static void checkThread(bool manual) {
-    std::vector<unsigned char> xml; Event ev = EvFailed;
-    if (httpGet(feedUrl(), xml, 4 << 20)) {
-        Release r; std::string s(xml.begin(), xml.end());
+    std::vector<unsigned char> json; Event ev = EvFailed; DWORD status = 0;
+    if (httpGet(feedUrl(), json, 4 << 20, &status) || status == 404) {   // 404: nothing published yet
+        Release r; std::string s(json.begin(), json.end());
         prefs::setInt(L"LastUpdateCheck", (int)time(nullptr));
-        if (!newestInFeed(s, r) || compareVersions(r.version, widen(VIKEY_VERSION)) <= 0) ev = EvUpToDate;
+        if (status == 404 || !releaseFromJson(s, r) || compareVersions(r.version, widen(VIKEY_VERSION)) <= 0) ev = EvUpToDate;
         else {
             _found = r;
             if (manual) ev = EvAvailable;                      // ask first

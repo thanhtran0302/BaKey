@@ -1,7 +1,7 @@
-// Updates from vikey.app/appcast.xml: the same Sparkle feed as the Mac app, with Windows enclosures
-// (sparkle:os="windows", vikey:arch="x64"|"arm64") signed with the same EdDSA key.
-// Checks daily when "Tự động cập nhật" is on, downloads and verifies the installer, and installs it
-// when Vikey quits (or at the next launch). "Kiểm tra cập nhật…" checks now and asks.
+// Updates from BaKey's GitHub releases (github.com/thanhtran0302/BaKey/releases/latest), published by the
+// "Publier BaKey" workflow: each release has BaKey-<version>-<x64|arm64>-Setup.exe. Checks daily when
+// "Automatic updates" is on, downloads the installer (HTTPS, from GitHub only) and installs it when BaKey quits
+// (or at the next launch). "Check for updates…" checks now and asks. Pref UpdateFeedURL overrides the URL (tests).
 #pragma once
 #include <windows.h>
 namespace vikey { namespace updater {
