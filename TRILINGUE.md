@@ -39,6 +39,17 @@ Coût sur les corpus de Vikey (vietnamien et anglais, sans français), avec `EXT
 241/241 règles passent. Changements manuels : 57 → 59 (chat), 70 → 78 (chat avec fautes), 109 → 111 (synthétique).
 Syllabes vietnamiennes rares tapées seules et désormais lues en français : chè/chef, bói/bois, sỏi/soir, mủ/mur...
 
+## Mots appris (Windows)
+
+Quand BaKey bascule un mot tout seul et que vous annulez (Retour arrière deux fois juste après), puis continuez avec le mot tel qu'il est revenu (espace, Entrée ou ponctuation), BaKey compte une correction. À la deuxième correction du même mot, il l'apprend :
+
+- en mode vietnamien, un mot remis en vietnamien reste vietnamien (« his » reste « hí ») ;
+- en mode anglais, un mot remis tel que tapé n'est plus converti (« dans » reste « dans »).
+
+Une annulation suivie d'un autre Retour arrière ou d'une lettre ne compte pas : c'est souvent une façon d'entrer dans le mot pour le modifier (D61). La liste reste sur le PC, dans `HKCU\Software\BaKey` (`LearnWords`, `LearnedWords`). Réglages › Saisie automatique : activer, voir les mots appris, en oublier un ou tout effacer.
+
+Code : `Engine/Engine.cpp` (`vAutoSwitchLearned*`, fin du fichier), `Windows/App/LearnedWords.{h,cpp}`, `Core.cpp` (`RememberAutoFix`, `ProcessTypingKey`). Test : `Tools/autoswitch/driver/learned_test.cpp` (dans `check.sh`). Mac, Linux et mobiles : le moteur sait respecter la liste, mais n'apprennent pas encore.
+
 ## À faire
 
 - Paires de mots françaises (comme `BigramData.h` pour l'anglais) pour trancher `mais`/`mái` et `chef`/`chè` par le
