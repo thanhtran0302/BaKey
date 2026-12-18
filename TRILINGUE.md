@@ -46,3 +46,11 @@ Syllabes vietnamiennes rares tapées seules et désormais lues en français : ch
 - Mac : composer les touches mortes dans l'event tap (Windows seulement pour l'instant).
 - Tester l'app Windows en vrai (le code compile, mais il n'a pas encore tourné sur une machine).
 - Une option dans les réglages, et le nom BaKey dans l'app.
+
+## Publier une nouvelle version (Windows)
+
+1. Sur GitHub : **Actions → « Publier BaKey » → Run workflow**.
+2. Tape la version (plus haute que la dernière, par exemple `1.1.0`) et, si tu veux, les nouveautés.
+3. Le workflow compile BaKey (x64 et ARM64), fabrique les installateurs `BaKey-<version>-<arch>-Setup.exe` et crée la release `v<version>`.
+
+Les BaKey installés vérifient `github.com/thanhtran0302/BaKey/releases/latest` une fois par jour (ou tout de suite avec « Rechercher des mises à jour… » dans le menu), téléchargent l'installateur et l'installent quand on quitte BaKey. Réglage : Général → Mises à jour automatiques.
