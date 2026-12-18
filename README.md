@@ -58,8 +58,10 @@ cmake -S Windows -B Windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build Windows/build --target bakey
 ```
 
-L'application est dans `Windows/build/App/BaKey.exe`. L'installeur se fait avec Inno Setup 6 :
+L'application est dans `Windows/build/App/BaKey.exe`. L'installeur se fait avec Inno Setup 7 (6.7 au minimum) :
 `iscc /DVersion=1.0.0 /DArch=x64 /DSrc=..\build\App Windows\installer\BaKey.iss`.
+Ses images de fond sont dans `Windows/installer/art/` (`make_art.py` les redessine) ; le workflow **installer** capture
+chaque écran sur la branche `claude/installer-shots`.
 
 Pour publier une version : Actions → **Publier BaKey** → Run workflow, avec le numéro de version.
 
