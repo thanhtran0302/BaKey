@@ -1,11 +1,47 @@
 #include "Prefs.h"
 #include <shlobj.h>
+#include <mutex>
 
 namespace vikey { namespace prefs {
 
-static const wchar_t* ROOT = L"Software\\Vikey";
+static const wchar_t* ROOT = L"Software\\BaKey";
+static const wchar_t* OLD_ROOT = L"Software\\Vikey";   // before the rename (and the upstream Vikey app's own key)
+static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static const wchar_t* RUN_VALUE = L"BaKey";
+static const wchar_t* OLD_RUN_VALUE = L"Vikey";
+
+const wchar_t* rootKey() { return ROOT; }
+
+static std::wstring folderOf(const std::wstring& path) { size_t at = path.find_last_of(L"\\/"); return at == std::wstring::npos ? L"" : path.substr(0, at); }
+
+/// BaKey used to be built as Vikey.exe with its settings in HKCU\Software\Vikey. The first time BaKey's own key is
+/// needed and doesn't exist yet, the old one is copied (not moved: an upstream Vikey may still use it). "Open at sign-in"
+/// follows when the old Run entry was ours: it points to a Vikey.exe that is gone, or one next to this BaKey.exe.
+static void migrateFromVikey() {
+    HKEY h;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, ROOT, 0, KEY_READ, &h) == ERROR_SUCCESS) { RegCloseKey(h); return; }
+    HKEY old; if (RegOpenKeyExW(HKEY_CURRENT_USER, OLD_ROOT, 0, KEY_READ, &old) != ERROR_SUCCESS) return;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr, &h, nullptr) == ERROR_SUCCESS) {
+        RegCopyTreeW(old, nullptr, h); RegCloseKey(h);
+    }
+    RegCloseKey(old);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_READ | KEY_WRITE, &h) != ERROR_SUCCESS) return;
+    wchar_t cmd[MAX_PATH + 8] = {0}; DWORD size = sizeof(cmd) - sizeof(wchar_t), type = 0;
+    if (RegQueryValueExW(h, OLD_RUN_VALUE, nullptr, &type, (LPBYTE)cmd, &size) == ERROR_SUCCESS && type == REG_SZ) {
+        std::wstring oldExe = cmd; if (!oldExe.empty() && oldExe[0] == L'"') oldExe = oldExe.substr(1, oldExe.find(L'"', 1) - 1);
+        wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        bool ours = GetFileAttributesW(oldExe.c_str()) == INVALID_FILE_ATTRIBUTES || _wcsicmp(folderOf(oldExe).c_str(), folderOf(exe).c_str()) == 0;
+        if (ours) {
+            std::wstring now = L"\"" + std::wstring(exe) + L"\"";
+            RegSetValueExW(h, RUN_VALUE, 0, REG_SZ, (const BYTE*)now.c_str(), (DWORD)((now.size() + 1) * sizeof(wchar_t)));
+            RegDeleteValueW(h, OLD_RUN_VALUE);
+        }
+    }
+    RegCloseKey(h);
+}
 
 static HKEY open(REGSAM access) {
+    static std::once_flag once; std::call_once(once, migrateFromVikey);
     HKEY h = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, ROOT, 0, nullptr, REG_OPTION_NON_VOLATILE, access, nullptr, &h, nullptr) != ERROR_SUCCESS) return nullptr;
     return h;
@@ -76,16 +112,14 @@ void remove(const wchar_t* key) {
 std::wstring appDataDir() {
     wchar_t path[MAX_PATH] = {0};
     SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, path);
-    std::wstring dir = std::wstring(path) + L"\\Vikey";
+    std::wstring dir = std::wstring(path) + L"\\BaKey";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir;
 }
 
-static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-
 bool launchAtLogin() {
     HKEY h; if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_READ, &h) != ERROR_SUCCESS) return false;
-    DWORD size = 0; bool ok = RegQueryValueExW(h, L"Vikey", nullptr, nullptr, nullptr, &size) == ERROR_SUCCESS;
+    DWORD size = 0; bool ok = RegQueryValueExW(h, RUN_VALUE, nullptr, nullptr, nullptr, &size) == ERROR_SUCCESS;
     RegCloseKey(h); return ok;
 }
 
@@ -94,12 +128,12 @@ void setLaunchAtLogin(bool on) {
     if (on) {
         wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
         std::wstring cmd = L"\"" + std::wstring(exe) + L"\"";
-        RegSetValueExW(h, L"Vikey", 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
-    } else RegDeleteValueW(h, L"Vikey");
+        RegSetValueExW(h, RUN_VALUE, 0, REG_SZ, (const BYTE*)cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
+    } else RegDeleteValueW(h, RUN_VALUE);
     RegCloseKey(h);
 }
 
-/// OpenKey's input type 2 / 3 were Simple Telex 1 / 2 (D56; VNI, 1, isn't in Vikey). Its own one-time step, so people
+/// OpenKey's input type 2 / 3 were Simple Telex 1 / 2 (D56; VNI, 1, isn't in Vikey or BaKey). Its own one-time step, so people
 /// who moved from OpenKey before Vikey had the setting get it too; a style already chosen in Vikey stays.
 static void telexStyleFromOpenKey() {
     if (has(L"MigratedTelexStyle")) return;

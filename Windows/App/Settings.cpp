@@ -493,8 +493,8 @@ static LRESULT CALLBACK minusProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 static LRESULT CALLBACK pageProc(HWND h, UINT m, WPARAM w, LPARAM l);
 static void registerClasses(HINSTANCE inst) {
     static bool done = false; if (done) return; done = true;
-    struct { const wchar_t* name; WNDPROC proc; } cls[] = {{L"VikeyToggle", toggleProc}, {L"VikeySegmented", segProc}, {L"VikeyHotkey", hotkeyProc}, {L"VikeyButton", buttonProc},
-                                                         {L"VikeyNav", navProc}, {L"VikeyMinus", minusProc}, {L"VikeyPage", pageProc}};
+    struct { const wchar_t* name; WNDPROC proc; } cls[] = {{L"BaKeyToggle", toggleProc}, {L"BaKeySegmented", segProc}, {L"BaKeyHotkey", hotkeyProc}, {L"BaKeyButton", buttonProc},
+                                                         {L"BaKeyNav", navProc}, {L"BaKeyMinus", minusProc}, {L"BaKeyPage", pageProc}};
     for (auto& c : cls) { WNDCLASSW wc = {}; wc.lpfnWndProc = c.proc; wc.hInstance = inst; wc.lpszClassName = c.name; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); RegisterClassW(&wc); }
 }
 static HWND makeChild(HWND parent, const wchar_t* cls, const wchar_t* tx, DWORD style, int x, int y, int w, int h, int id, HFONT fnt = nullptr) {
@@ -502,17 +502,17 @@ static HWND makeChild(HWND parent, const wchar_t* cls, const wchar_t* tx, DWORD 
     if (fnt) SendMessageW(c, WM_SETFONT, (WPARAM)fnt, TRUE); return c;
 }
 static HWND makeRecorder(HWND parent, const wchar_t* pref, bool modsOnly, int value, int x, int y, int w, int h, int id, COLORREF bg) {
-    HWND c = makeChild(parent, L"VikeyHotkey", L"", WS_TABSTOP, x, y, w, h, id); setBg(c, bg);
+    HWND c = makeChild(parent, L"BaKeyHotkey", L"", WS_TABSTOP, x, y, w, h, id); setBg(c, bg);
     SetWindowLongPtrW(c, GWLP_USERDATA, (LONG_PTR)new Recorder{pref, modsOnly, false, value});
     return c;
 }
 static HWND makeButton(HWND parent, const std::wstring& tx, bool accent, int x, int y, int w, int h, int id, COLORREF bg, bool menu = false) {
-    HWND b = makeChild(parent, L"VikeyButton", tx.c_str(), WS_TABSTOP, x, y, w, h, id); SetWindowLongPtrW(b, GWLP_USERDATA, accent); setBg(b, bg);
+    HWND b = makeChild(parent, L"BaKeyButton", tx.c_str(), WS_TABSTOP, x, y, w, h, id); SetWindowLongPtrW(b, GWLP_USERDATA, accent); setBg(b, bg);
     if (menu) SetPropW(b, L"vkmenu", (HANDLE)1);
     return b;
 }
 static HWND makeToggle(HWND parent, bool on, int x, int y, int w, int h, int id, COLORREF bg) {
-    HWND c = makeChild(parent, L"VikeyToggle", L"", WS_TABSTOP, x, y, w, h, id); setBg(c, bg); setToggle(c, on); return c;
+    HWND c = makeChild(parent, L"BaKeyToggle", L"", WS_TABSTOP, x, y, w, h, id); setBg(c, bg); setToggle(c, on); return c;
 }
 static void startRecording(HWND c) { if (Recorder* r = rec(c)) { SetFocus(c); r->recording = true; InvalidateRect(c, nullptr, FALSE); } }
 static void destroyChildren(HWND h) { std::vector<HWND> kids; for (HWND c = GetWindow(h, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) kids.push_back(c); for (HWND c : kids) DestroyWindow(c); }
@@ -589,7 +589,7 @@ static POINT addRow(const std::wstring& title, const std::wstring& desc, int cw,
 static HWND pageChild(const wchar_t* cls, const wchar_t* tx, DWORD style, POINT p, int w, int h, int id) { HWND c = makeChild(_page, cls, tx, style, p.x, p.y, w, h, id); setBg(c, P.card); _ctl[id] = c; return c; }
 static HWND toggleRow(const std::wstring& title, const std::wstring& desc, int id, bool on) {
     int w = S(28) + std::max(textWidth(F->body, t("on")), textWidth(F->body, t("off"))) + S(52);
-    POINT p = addRow(title, desc, w, S(26), id); HWND c = pageChild(L"VikeyToggle", L"", WS_TABSTOP, p, w, S(26), id); setToggle(c, on); return c;
+    POINT p = addRow(title, desc, w, S(26), id); HWND c = pageChild(L"BaKeyToggle", L"", WS_TABSTOP, p, w, S(26), id); setToggle(c, on); return c;
 }
 static HWND recorderRow(const std::wstring& title, const std::wstring& desc, const wchar_t* pref, bool modsOnly, int value, int id) {
     POINT p = addRow(title, desc, S(170), S(34), id);
@@ -687,7 +687,7 @@ static void buildExcludedRows() {
         if (std::find(list.begin(), list.end(), a.entry) == list.end()) continue;   // removed since the last look
         int i = (int)_exclShown.size(); _exclShown.push_back(a.entry);
         POINT p = addRow(a.name, L"", S(24), S(24), C_EXCL_REMOVE + i, a.icon ? a.icon : LoadIcon(nullptr, IDI_APPLICATION));
-        HWND minus = pageChild(L"VikeyMinus", L"", 0, p, S(24), S(24), C_EXCL_REMOVE + i);
+        HWND minus = pageChild(L"BaKeyMinus", L"", 0, p, S(24), S(24), C_EXCL_REMOVE + i);
         _tipTexts.push_back(f("excl.remove", {a.name}) + L"\n" + a.path); addTip(minus, _tipTexts.back().c_str());
     }
     if (_exclShown.empty()) addRow(t("excl.empty"), L"", 0, 0, 0);
@@ -768,11 +768,11 @@ static void buildMain() {
     useDpi(_win);
     destroyChildren(_win);
     _ctl.clear(); _page = nullptr; _tooltip = nullptr;
-    _seg = makeChild(_win, L"VikeySegmented", L"", WS_TABSTOP, S(28), S(108), S(SB - 56), S(36), C_SEG); setBg(_seg, P.card); _ctl[C_SEG] = _seg;
+    _seg = makeChild(_win, L"BaKeySegmented", L"", WS_TABSTOP, S(28), S(108), S(SB - 56), S(36), C_SEG); setBg(_seg, P.card); _ctl[C_SEG] = _seg;
     languageChanged(core::language());
-    _nav = makeChild(_win, L"VikeyNav", L"", WS_TABSTOP, S(14), S(208), S(SB - 28), NAV_COUNT * S(NAV_H + NAV_GAP), C_NAV); SetWindowLongPtrW(_nav, GWLP_USERDATA, _tab); _ctl[C_NAV] = _nav;
+    _nav = makeChild(_win, L"BaKeyNav", L"", WS_TABSTOP, S(14), S(208), S(SB - 28), NAV_COUNT * S(NAV_H + NAV_GAP), C_NAV); SetWindowLongPtrW(_nav, GWLP_USERDATA, _tab); _ctl[C_NAV] = _nav;
     RECT rc; GetClientRect(_win, &rc);
-    _page = CreateWindowExW(WS_EX_CONTROLPARENT, L"VikeyPage", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, S(SB), 0, rc.right - S(SB), rc.bottom, _win, nullptr, nullptr, nullptr);
+    _page = CreateWindowExW(WS_EX_CONTROLPARENT, L"BaKeyPage", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, S(SB), 0, rc.right - S(SB), rc.bottom, _win, nullptr, nullptr, nullptr);
     buildPage(false);
     RedrawWindow(_win, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
@@ -885,7 +885,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case C_HOTKEY: InvalidateRect(_win, nullptr, FALSE); break;
         case C_BEEP: { int hk = (currentHotkey() & ~0x8000) | (toggleOn(c) ? 0x8000 : 0); prefs::setInt(L"SwitchKeyStatus", hk); if (Recorder* r = rec(_ctl[C_HOTKEY])) r->value = hk; core::reloadSettings(); afterHotkeyChange(); break; }
         case C_AUTO: flag(L"AutoSwitchByTyping"); break;
-        case C_FRENCH: flag(L"French"); if (_seg) InvalidateRect(_seg, nullptr, FALSE); if (HWND tray = FindWindowW(L"VikeyTray", nullptr)) PostMessageW(tray, WM_UILANG_TRAY, 0, 0); break;
+        case C_FRENCH: flag(L"French"); if (_seg) InvalidateRect(_seg, nullptr, FALSE); if (HWND tray = FindWindowW(L"BaKeyTray", nullptr)) PostMessageW(tray, WM_UILANG_TRAY, 0, 0); break;
         case C_PAUSE: flag(L"PauseAutoAfterManual"); break;
         case C_SMART: flag(L"UseSmartSwitchKey"); break;
         case C_SITE: flag(L"SmartSwitchPerSite"); break;
@@ -947,8 +947,8 @@ void languageChanged(int lang) {
 static const DWORD MAIN_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 static void openMain(HINSTANCE inst, int tab, bool save) {
     static bool reg = false;
-    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = mainProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyMain"; wc.hbrBackground = nullptr; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
-    _win = makeWindow(L"VikeyMain", i18n::appName(), MAIN_STYLE, WIN_W, WIN_H);
+    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = mainProc; wc.hInstance = inst; wc.lpszClassName = L"BaKeyMain"; wc.hbrBackground = nullptr; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
+    _win = makeWindow(L"BaKeyMain", i18n::appName(), MAIN_STYLE, WIN_W, WIN_H);
     styleFrame(_win, P.bg);
     _tab = tab;
     if (_tab == 4 && save) lookForInstalled(true);
@@ -1178,8 +1178,8 @@ static LRESULT CALLBACK onbProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 static const DWORD ONB_STYLE = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 static void openOnboarding(HINSTANCE inst, int step) {
     static bool reg = false;
-    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = onbProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyOnboarding"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
-    _onbWin = makeWindow(L"VikeyOnboarding", i18n::appName(), ONB_STYLE, OW, OH);
+    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = onbProc; wc.hInstance = inst; wc.lpszClassName = L"BaKeyOnboarding"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
+    _onbWin = makeWindow(L"BaKeyOnboarding", i18n::appName(), ONB_STYLE, OW, OH);
     styleFrame(_onbWin, P.card);
     _step = step;
     buildOnboarding();
@@ -1283,9 +1283,9 @@ void showAcknowledgements(HINSTANCE inst) {
     _inst = inst; initLook();
     if (_ackWin) { bringToFront(_ackWin); return; }
     static bool reg = false;
-    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = ackProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyAck"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
+    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = ackProc; wc.hInstance = inst; wc.lpszClassName = L"BaKeyAck"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VSCROLL;
-    _ackWin = makeWindow(L"VikeyAck", t("about.ack"), style, AW, AH);
+    _ackWin = makeWindow(L"BaKeyAck", t("about.ack"), style, AW, AH);
     styleFrame(_ackWin, P.card); if (P.dark) SetWindowTheme(_ackWin, L"DarkMode_Explorer", nullptr);
     ackSetScroll();
     centerOnMouseScreen(_ackWin);
@@ -1323,8 +1323,8 @@ static LRESULT CALLBACK aboutProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 static void openAbout(HINSTANCE inst) {
     static bool reg = false;
-    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = aboutProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyAbout"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
-    _aboutWin = makeWindow(L"VikeyAbout", t("about.title"), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, ABW, ABH);
+    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = aboutProc; wc.hInstance = inst; wc.lpszClassName = L"BaKeyAbout"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
+    _aboutWin = makeWindow(L"BaKeyAbout", t("about.title"), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, ABW, ABH);
     styleFrame(_aboutWin, P.card);
     centerOnMouseScreen(_aboutWin);
 }
@@ -1344,7 +1344,7 @@ static std::wstring jget(const std::wstring& j, const wchar_t* key) {   // flat 
 }
 struct Period { std::map<std::wstring, int> c; int get(const wchar_t* k) const { auto i = c.find(k); return i == c.end() ? 0 : i->second; } };
 static Period sumStats(int days) {   // TLStat_<day>_<name> registry values
-    Period p; HKEY h; if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Vikey", 0, KEY_READ, &h) != ERROR_SUCCESS) return p;
+    Period p; HKEY h; if (RegOpenKeyExW(HKEY_CURRENT_USER, prefs::rootKey(), 0, KEY_READ, &h) != ERROR_SUCCESS) return p;
     SYSTEMTIME st; GetLocalTime(&st); FILETIME ft; SystemTimeToFileTime(&st, &ft); ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
     std::wstring from = L"0000";
     if (days > 0) { u.QuadPart -= (ULONGLONG)(days - 1) * 864000000000ULL; ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart; SYSTEMTIME fs; FileTimeToSystemTime(&ft, &fs); wchar_t b[16]; swprintf_s(b, L"%04d-%02d-%02d", fs.wYear, fs.wMonth, fs.wDay); from = b; }
@@ -1431,7 +1431,7 @@ static LRESULT CALLBACK logProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
         if (LOWORD(wp) == L_REFRESH) refreshLog();
         else if (LOWORD(wp) == L_OPEN) { core::flushTypingLog(); std::wstring p = core::typingLogPath(); if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + p + L"\"").c_str(), nullptr, SW_SHOW); else ShellExecuteW(nullptr, L"open", prefs::appDataDir().c_str(), nullptr, nullptr, SW_SHOW); }
-        else if (LOWORD(wp) == L_CLEAR) { if (MessageBoxW(h, t("log.clear.body"), t("log.clear.title"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDOK) { core::clearTypingLog(); HKEY k; if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Vikey", 0, KEY_READ | KEY_WRITE, &k) == ERROR_SUCCESS) { std::vector<std::wstring> del; for (DWORD i = 0;; i++) { wchar_t name[256]; DWORD nl = 256; if (RegEnumValueW(k, i, name, &nl, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; if (wcsncmp(name, L"TLStat_", 7) == 0) del.push_back(name); } for (auto& d : del) RegDeleteValueW(k, d.c_str()); RegCloseKey(k); } refreshLog(); } }
+        else if (LOWORD(wp) == L_CLEAR) { if (MessageBoxW(h, t("log.clear.body"), t("log.clear.title"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDOK) { core::clearTypingLog(); HKEY k; if (RegOpenKeyExW(HKEY_CURRENT_USER, prefs::rootKey(), 0, KEY_READ | KEY_WRITE, &k) == ERROR_SUCCESS) { std::vector<std::wstring> del; for (DWORD i = 0;; i++) { wchar_t name[256]; DWORD nl = 256; if (RegEnumValueW(k, i, name, &nl, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; if (wcsncmp(name, L"TLStat_", 7) == 0) del.push_back(name); } for (auto& d : del) RegDeleteValueW(k, d.c_str()); RegCloseKey(k); } refreshLog(); } }
         else if (LOWORD(wp) == C_LOGKEYS) { prefs::setInt(L"TypingLogKeys", toggleOn((HWND)lp)); core::reloadSettings(); }
         return 0;
     case WM_NOTIFY: { NMHDR* n = (NMHDR*)lp;
@@ -1452,8 +1452,8 @@ void showTypingLog(HINSTANCE inst) {
     _inst = inst; initLook(); registerClasses(inst);
     if (_logWin) { bringToFront(_logWin); refreshLog(); return; }
     static bool reg = false;
-    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = logProc; wc.hInstance = inst; wc.lpszClassName = L"VikeyLog"; wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
-    _logWin = makeWindow(L"VikeyLog", t("log.title"), WS_OVERLAPPEDWINDOW, 760, 600);
+    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = logProc; wc.hInstance = inst; wc.lpszClassName = L"BaKeyLog"; wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP)); RegisterClassW(&wc); reg = true; }
+    _logWin = makeWindow(L"BaKeyLog", t("log.title"), WS_OVERLAPPEDWINDOW, 760, 600);
     HWND w = _logWin;
     auto btnW = [&](const char* k) { return std::max(S(90), textWidth(F->body, t(k)) + S(28)); };
     _logSummary = makeChild(w, L"STATIC", L"", SS_LEFT, S(20), S(20), S(700), S(26), 0, F->section);
@@ -1462,7 +1462,7 @@ void showTypingLog(HINSTANCE inst) {
     const char* heads[] = {nullptr, "log.today", "log.7days", "log.all"}; int widths[] = {330, 120, 120, 120};
     for (int i = 0; i < 4; i++) { LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT; c.pszText = (LPWSTR)(heads[i] ? t(heads[i]) : L""); c.cx = S(widths[i]); c.fmt = i ? LVCFMT_RIGHT : LVCFMT_LEFT; ListView_InsertColumn(_logGrid, i, &c); }
     COLORREF white = RGB(255, 255, 255);
-    HWND tg = makeChild(w, L"VikeyToggle", L"", WS_TABSTOP, S(20), S(314), S(130), S(26), C_LOGKEYS); setBg(tg, white); setToggle(tg, prefs::getInt(L"TypingLogKeys", 0) != 0);   // off by default (#15)
+    HWND tg = makeChild(w, L"BaKeyToggle", L"", WS_TABSTOP, S(20), S(314), S(130), S(26), C_LOGKEYS); setBg(tg, white); setToggle(tg, prefs::getInt(L"TypingLogKeys", 0) != 0);   // off by default (#15)
     makeChild(w, L"STATIC", t("log.keys"), SS_LEFT, S(160), S(318), S(560), S(22), 0, F->body);
     makeChild(w, L"STATIC", t("log.keys.d"), SS_LEFT, S(160), S(342), S(580), S(52), 1, F->tiny);
     makeChild(w, L"STATIC", t("log.recent"), SS_LEFT, S(20), S(386), S(300), S(22), 0, F->bodySemi);
@@ -1485,7 +1485,7 @@ void uiLanguageChanged() {
     if (_aboutWin) { SetWindowTextW(_aboutWin, t("about.title")); InvalidateRect(_aboutWin, nullptr, FALSE); }
     if (_ackWin) { SetWindowTextW(_ackWin, t("about.ack")); ackSetScroll(); InvalidateRect(_ackWin, nullptr, FALSE); }
     if (_logWin) { DestroyWindow(_logWin); showTypingLog(_inst); }
-    if (HWND tray = FindWindowW(L"VikeyTray", nullptr)) PostMessageW(tray, WM_UILANG_TRAY, 0, 0);
+    if (HWND tray = FindWindowW(L"BaKeyTray", nullptr)) PostMessageW(tray, WM_UILANG_TRAY, 0, 0);
 }
 
 // ---- screenshots (--ui-shots=<folder>): every window in every language, light and dark, for reviews ----------------

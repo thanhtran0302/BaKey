@@ -1,5 +1,5 @@
-﻿; BaKey (Vikey fork) for Windows installer (Inno Setup 6). Per-user, no admin prompt, so the app can update itself.
-;   iscc /DVersion=1.0.14 /DArch=x64 /DSrc=..\build\App Vikey.iss
+﻿; BaKey (a fork of Vikey) for Windows installer (Inno Setup 6). Per-user, no admin prompt, so the app can update itself.
+;   iscc /DVersion=1.0.14 /DArch=x64 /DSrc=..\build\App BaKey.iss
 #ifndef Version
   #define Version "0.0.0"
 #endif
@@ -11,7 +11,8 @@
 #endif
 
 [Setup]
-AppId={{7E2B5C1A-9D3F-4C7B-8E61-VIKEY0000001}
+; BaKey's own id (Vikey's was {7E2B5C1A-…-VIKEY0000001}): installing BaKey never replaces or uninstalls an upstream Vikey
+AppId={{B4C2E9A7-3F1D-4E6B-9A85-BAKEY0000001}
 AppName=BaKey
 AppVersion={#Version}
 AppVerName=BaKey {#Version}
@@ -20,21 +21,21 @@ AppPublisherURL=https://github.com/thanhtran0302/BaKey
 AppSupportURL=https://github.com/thanhtran0302/BaKey
 AppUpdatesURL=https://github.com/thanhtran0302/BaKey/releases
 VersionInfoVersion={#Version}
-DefaultDirName={localappdata}\Programs\Vikey
+DefaultDirName={localappdata}\Programs\BaKey
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=.\out
 OutputBaseFilename=BaKey-{#Version}-{#Arch}-Setup
-SetupIconFile=..\App\Vikey.ico
-UninstallDisplayIcon={app}\Vikey.exe
+SetupIconFile=..\App\BaKey.ico
+UninstallDisplayIcon={app}\BaKey.exe
 UninstallDisplayName=BaKey
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=no
 CloseApplications=yes
-CloseApplicationsFilter=Vikey.exe
+CloseApplicationsFilter=BaKey.exe
 RestartApplications=no
 #if Arch == "arm64"
 ArchitecturesAllowed=arm64
@@ -62,22 +63,22 @@ fr.FinishedLabel=BaKey se trouve dans la zone de notification (en bas à droite)
 fr.ConfirmUninstall=Désinstaller BaKey de cet ordinateur ?
 
 [Files]
-Source: "{#Src}\Vikey.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Src}\BaKey.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\BaKey"; Filename: "{app}\Vikey.exe"
+Name: "{autoprograms}\BaKey"; Filename: "{app}\BaKey.exe"
 
 [Registry]
-; the app's own "Mở Vikey khi đăng nhập" entry goes away with the app
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Vikey"; Flags: uninsdeletevalue dontcreatekey
+; the app's own "Open BaKey at sign-in" entry goes away with the app
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "BaKey"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-Filename: "{app}\Vikey.exe"; Description: "{cm:LaunchProgram,BaKey}"; Flags: nowait postinstall skipifsilent
-; a self-update (Vikey runs the installer silently with /RELAUNCH=1) brings the app back
-Filename: "{app}\Vikey.exe"; Flags: nowait; Check: ShouldRelaunch
+Filename: "{app}\BaKey.exe"; Description: "{cm:LaunchProgram,BaKey}"; Flags: nowait postinstall skipifsilent
+; a self-update (BaKey runs the installer silently with /RELAUNCH=1) brings the app back
+Filename: "{app}\BaKey.exe"; Flags: nowait; Check: ShouldRelaunch
 
 [UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM Vikey.exe /F"; Flags: runhidden; RunOnceId: "KillVikey"
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM BaKey.exe /F"; Flags: runhidden; RunOnceId: "KillBaKey"
 
 [Code]
 function ShouldRelaunch: Boolean;
