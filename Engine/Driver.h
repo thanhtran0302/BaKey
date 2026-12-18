@@ -51,10 +51,16 @@ private:
     Uint32 undoKeys[MAX_BUFF]; int undoKeyCount = 0;   // keys of the original word (English can go on typing it)
     Uint32 undoneKeys[MAX_BUFF]; int undoneCount = 0;  // the word Backspace put back: finished unchanged, it stays
     double pauseUntil = 0; bool paused = false;
+    bool wordFrench = false;   // BaKey accents: this word had accents (French for sure)
+    int prevLang = 0;          // the word before: 1 French for sure, 2 typed in Vietnamese, 0 go by its letters
     void engineOutput(VKEdit& e, Uint16 key, bool shift);
     void rememberFix(int corrected, Uint16 key, bool shift);
     void switchTo(int lang);
     void updatePause(double now);
+    int frenchAccents(const Uint32* keys, int count, const Uint32* prev, int prevCount, Uint16* out);
+    int frenchAccents(const char* word, const char* prev, bool vietnamese, Uint16* out);
+    std::string viPrev;   // Vietnamese mode: the word before, as on screen, when it was plain letters followed by a space
+    void accentAfterVietnameseBreak(VKEdit& e, const char* before, int beforeLen, Uint16 key, bool shift);
 };
 
 #endif

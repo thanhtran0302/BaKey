@@ -1,4 +1,4 @@
-// Types tri_prep.py's output through Engine/Driver and prints the screen. usage: trisim typed.txt [--french] [--no-accent-api]
+// Types tri_prep.py's output through Engine/Driver and prints the screen. usage: trisim typed.txt [--french] [--no-accent-api] [--accents]
 #include "Driver.h"
 #include <cstdio>
 #include <cstring>
@@ -46,7 +46,8 @@ static void put(const std::u16string& s) {
 }
 int main(int argc, char** argv) {
     bool accentApi = true;
-    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "--french")) vFrench = 1; if (!strcmp(argv[i], "--no-accent-api")) accentApi = false; }
+    for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "--french")) vFrench = 1; if (!strcmp(argv[i], "--no-accent-api")) accentApi = false;
+                                   if (!strcmp(argv[i], "--accents")) vFrenchAccents = 1; }
     FILE* f = fopen(argv[1], "r"); char line[4096];
     while (fgets(line, sizeof line, f)) {
         VikeyDriver d; vLanguage = 1; d.resetContext();    // each message starts fresh, in Vietnamese

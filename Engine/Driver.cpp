@@ -19,6 +19,76 @@ static char16_t typedChar(Uint16 key, bool shift) {
 
 VikeyDriver::VikeyDriver() { H = (vKeyHookState*)vKeyInit(); }
 
+/// BaKey: l' d' j' qu'... : the word after an elision is French ("l'hotel" -> "l'hôtel").
+static bool isElision(const char* w) {
+    static const char* E[] = {"l", "d", "j", "m", "n", "s", "t", "c", "qu", "jusqu", "lorsqu", "puisqu", nullptr};
+    char low[8]; int n = 0;
+    for (; w[n] && n < 7; n++) low[n] = (w[n] >= 'A' && w[n] <= 'Z') ? w[n] + 32 : w[n];
+    if (w[n]) return false;
+    low[n] = 0;
+    for (int i = 0; E[i]; i++) if (!strcmp(low, E[i])) return true;
+    return false;
+}
+
+/// BaKey: the word's French spelling with accents ("tres" -> "très"), or 0 (see vFrenchAccentWord).
+int VikeyDriver::frenchAccents(const Uint32* keys, int count, const Uint32* prev, int prevCount, Uint16* out) {
+    if (!vFrenchAccents || count < 2 || count >= 40 || prevCount >= 40) return 0;
+    char w[40], p[40];
+    for (int i = 0; i < count; i++) { Uint16 c = keyCodeToCharacter(keys[i]); if (c > 0x7F) return 0; w[i] = (char)c; }
+    w[count] = 0;
+    for (int i = 0; i < prevCount; i++) { Uint16 c = keyCodeToCharacter(prev[i]); p[i] = c > 0x7F ? '?' : (char)c; }
+    p[prevCount] = 0;
+    return vFrenchAccentWord(w, p, prevLang, false, out);
+}
+int VikeyDriver::frenchAccents(const char* word, const char* prev, bool vietnamese, Uint16* out) {
+    if (!vFrenchAccents) return 0;
+    return vFrenchAccentWord(word, prev, prevLang, vietnamese, out);
+}
+
+/// BaKey, Vietnamese mode: the break key went through the engine (e). before: the word on screen before it when it was
+/// plain letters (beforeLen -1 otherwise). When the word now on screen is plain letters that French writes with accents
+/// ("role" -> "rôle"), e is changed to show them. A word Vietnamese has too stays ("ca": the word before must read French).
+void VikeyDriver::accentAfterVietnameseBreak(VKEdit& e, const char* before, int beforeLen, Uint16 key, bool shift) {
+    auto isLetter = [](char16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    std::string prev = viPrev; viPrev.clear();
+    // the word stays in Vietnamese: it counts as Vietnamese, except plain letters right after l' j' qu'... ("j'ai")
+    int wasLang = prevLang; prevLang = e.languageChanged ? 0 : wasLang == 1 && beforeLen > 0 ? 1 : 2;
+    char16_t brk = typedChar(key, shift);
+    if (e.text.empty() || e.text.back() != brk) return;
+    std::u16string text = e.text.substr(0, e.text.size() - 1);
+    // the word on screen now: (what was before, minus deleteCount) + text, back to the last non-letter
+    size_t cut = text.size();
+    while (cut > 0 && isLetter(text[cut - 1])) cut--;
+    int prefix = 0;
+    if (cut == 0) {   // no non-letter in the text: the word starts before it
+        if (beforeLen >= 0 && e.deleteCount <= beforeLen) prefix = beforeLen - e.deleteCount;
+        else if (beforeLen >= 0 || e.deleteCount != vAutoSwitchUndoCount) return;   // not sure where the word starts
+    }
+    std::string word(before, prefix > 0 ? prefix : 0);
+    for (size_t i = cut; i < text.size(); i++) word.push_back((char)text[i]);
+    if (word.empty() || word.size() >= 40) return;
+    if (key == KEY_SPACE) viPrev = word;
+    if (word.size() < 2) return;
+    Uint16 acc[40];
+    int lang = prevLang; prevLang = wasLang;
+    int n = frenchAccents(word.c_str(), prev.c_str(), !e.languageChanged, acc);
+    prevLang = lang;
+    if (n != (int)word.size()) return;
+    e.deleteCount += prefix;
+    std::u16string t = text.substr(0, cut);   // earlier words the engine fixed, if any; then the whole word
+    for (int i = 0; i < n; i++) t.push_back((char16_t)acc[i]);
+    t.push_back(brk);
+    e.text = t;
+    viPrev.clear();
+    prevLang = 1;
+    if (!e.languageChanged) {   // French: leave Vietnamese, like a word with é does; Backspace x2 puts the letters back
+        undoText.assign(word.begin(), word.end()); undoKeyCount = 0;
+        undoRemove = n + 1; undoLanguage = 1; undoBreakGone = false; undoActive = true;
+        if (vAutoSwitchByTyping) { switchTo(0); e.languageChanged = true; enCount = 0; enValid = isWhitespace(key); prevN = 0; }
+        else startNewSession();
+    }
+}
+
 void VikeyDriver::engineOutput(VKEdit& e, Uint16 key, bool shift) {
     e.deleteCount = H->backspaceCount;
     for (int i = H->newCharCount - 1; i >= 0; i--) e.text.push_back(charOf(H->charData[i]));
@@ -59,7 +129,7 @@ void VikeyDriver::updatePause(double now) {
 }
 
 void VikeyDriver::manualSwitch(double now) {
-    undoActive = false; undoneCount = 0;
+    undoActive = false; undoneCount = 0; prevLang = 0; wordFrench = false;
     enCount = 0; enValid = true; prevN = 0; enAfterDouble = false; vAutoSwitchForget();
     vLanguage = vLanguage ? 0 : 1;
     startNewSession();
@@ -73,7 +143,7 @@ void VikeyDriver::setLanguage(int language) {
 }
 
 void VikeyDriver::resetContext() {
-    undoActive = false; undoneCount = 0;
+    undoActive = false; undoneCount = 0; prevLang = 0; wordFrench = false;
     enCount = 0; enValid = true; prevN = 0; enAfterDouble = false;
     startNewSession();
     vAutoSwitchForget();
@@ -83,6 +153,7 @@ VKEdit VikeyDriver::pressAccented(char16_t ch, double now) {
     VKEdit e;
     updatePause(now);
     undoActive = false; undoneCount = 0;
+    wordFrench = true;
     if (vLanguage == 1) {
         if (vAutoSwitchForeignLetter()) {
             e.deleteCount = H->backspaceCount;
@@ -124,6 +195,9 @@ VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
     undoActive = keepUndo;
     if (vLanguage == 1) {
         vAutoSwitchRequest = -1;
+        char before[40]; int beforeLen = vFrenchAccents ? vCurrentWordPlain(before, 40) : -1;
+        bool brkKey = key == KEY_SPACE || key == KEY_COMMA || key == KEY_SEMICOLON ||   // not '.': "schema.sql"
+                      (shift && (key == KEY_SLASH || key == KEY_1 || key == KEY_0));
         vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, key, shift ? 1 : 0, false);
         if (H->code == vDoNothing) {
             if (key == KEY_DELETE) e.deleteCount = 1;
@@ -146,6 +220,10 @@ VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
                 enAfterDouble = !atBreak;
             }
         }
+        if (brkKey && vFrenchAccents && !wordFrench) accentAfterVietnameseBreak(e, before, beforeLen, key, shift);
+        else if (key == KEY_QUOTE && !shift && beforeLen > 0 && isElision(before)) { prevLang = 1; viPrev.clear(); }
+        else if (!isLetterKey(key) && key != KEY_DELETE) { prevLang = wordFrench && brkKey ? 1 : 0; viPrev.clear(); }
+        if (!isLetterKey(key)) wordFrench = false;
         return e;
     }
     // English mode
@@ -186,6 +264,18 @@ VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
     bool same = undoneCount > 0 && count == undoneCount && !memcmp(enKeys, undoneKeys, count * sizeof(Uint32));
     if (wordEnd) undoneCount = 0;
     bool converted = fixAt && valid && count >= 2 && !same && vAutoSwitchCheckEnglishWord(enKeys, count, prev, prevCounts, prevN);
+    // BaKey: a French word typed without its accents gets them ("tres" -> "très")
+    Uint16 acc[40]; int na = 0;
+    char16_t brk = typedChar(key, shift);
+    if (!converted && fixAt && key != KEY_DOT && valid && !same && brk) na = frenchAccents(enKeys, count, prevKeys[0], prevN >= 1 ? prevCounts[0] : 0, acc);
+    bool wasFrench = wordFrench || na > 0; wordFrench = false;
+    if (wordEnd) prevLang = wasFrench ? 1 : 0;
+    if (key == KEY_QUOTE && !shift) {
+        char w[8]; int n = 0;
+        if (valid) for (; n < count && n < 7; n++) w[n] = (char)keyCodeToCharacter(enKeys[n]);
+        w[n] = 0;
+        prevLang = valid && n == count && n > 0 && isElision(w) ? 1 : 0;
+    }
     if (!converted && key == KEY_SPACE && valid && count >= 1) {
         prevRestored = false;
         memcpy(prevKeys[1], prevKeys[0], sizeof(prevKeys[0])); prevCounts[1] = prevCounts[0];
@@ -197,6 +287,17 @@ VKEdit VikeyDriver::press(Uint16 key, bool shift, double now) {
         rememberFix(corrected, key, shift);
         switchTo(1);
         e.languageChanged = true;
+        return e;
+    }
+    if (na == count && count > 0) {
+        e.deleteCount = count;
+        for (int i = 0; i < count; i++) e.text.push_back((char16_t)acc[i]);
+        e.text.push_back(brk);
+        // Backspace: the first takes the break key, a second puts the letters back as typed (like an auto-fix, D61)
+        undoText.clear();
+        for (int i = 0; i < count; i++) undoText.push_back((char16_t)keyCodeToCharacter(enKeys[i]));
+        memcpy(undoKeys, enKeys, count * sizeof(Uint32)); undoKeyCount = count;
+        undoRemove = count + 1; undoLanguage = vLanguage; undoBreakGone = false; undoActive = true;
         return e;
     }
     char16_t ch = typedChar(key, shift); if (ch) e.text.push_back(ch);

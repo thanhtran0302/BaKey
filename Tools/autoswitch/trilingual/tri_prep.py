@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turns mixed French/Vietnamese/English text into what a US-International typist presses (for trisim.cpp).
 
-usage: tri_prep.py corpus.txt typed.txt expected.txt langs.txt
+usage: tri_prep.py corpus.txt typed.txt expected.txt langs.txt [--plain]
+  --plain: French typed without accents, as Thanh does ("tres" for "très"; BaKey puts them back, vFrenchAccents).
   typed.txt: one line per corpus line; ASCII = keys, any other character = a letter composed from a dead key
   (Driver::pressAccented). Vietnamese words are typed in Telex (sim/prep.py's telex()).
   langs.txt: the language of each word (vi, fr, raw) for scoring.
@@ -30,6 +31,10 @@ def lang(tok):
     if low in fr and low not in vi: return 'fr'
     if low in vi and low not in fr: return 'vi'
     return None   # both: decided by neighbours
+plain = '--plain' in args; args = [a for a in args if a != '--plain']
+def fold(w):
+    w = w.replace('œ', 'oe').replace('Œ', 'Oe').replace('æ', 'ae')
+    return ''.join(c for c in unicodedata.normalize('NFD', w) if unicodedata.category(c) != 'Mn')
 corpus, typed, expected, langs = args
 out_t, out_e, out_l = open(typed, 'w'), open(expected, 'w'), open(langs, 'w')
 for line in open(corpus, encoding='utf-8'):
@@ -48,6 +53,6 @@ for line in open(corpus, encoding='utf-8'):
     keys = []
     for i, t in enumerate(toks):
         if i in L and L[i] == 'vi': keys.append(telex(t))
-        elif i in L and L[i] == 'fr': keys.append(t)   # accented letters: dead keys (œ: AltGr+K on US-International)
+        elif i in L and L[i] == 'fr': keys.append(fold(t) if plain else t)   # accented letters: dead keys (œ: AltGr+K on US-International)
         else: keys.append(t)
     out_t.write(''.join(keys) + '\n'); out_e.write(line + '\n'); out_l.write(' '.join(L[i] for i in words) + '\n')
