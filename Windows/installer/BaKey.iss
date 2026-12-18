@@ -1,4 +1,4 @@
-﻿﻿; BaKey (a fork of Vikey) for Windows installer. Per-user, no admin prompt, so the app can update itself.
+﻿; BaKey (a fork of Vikey) for Windows installer. Per-user, no admin prompt, so the app can update itself.
 ;   iscc /DVersion=1.1.0 /DArch=x64 /DSrc=..\build\App BaKey.iss        (Inno Setup 6.7 or later: install-inno.ps1)
 ;
 ; Look: three screens (Welcome, Installing, Ready) drawn like BaKey's own guide window. Each page gets a background image
