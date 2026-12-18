@@ -234,4 +234,16 @@ void vSetCheckSpelling();
 wstring utf8ToWideString(const string& str);
 string wideStringToUtf8(const wstring& str);
 
+/**
+ * BaKey: words the user taught by undoing an automatic switch (Backspace twice right after it, D61).
+ * side 1: in Vietnamese mode the word stays Vietnamese (never put back to its keys: "bus" stays "bú");
+ * side 0: in English mode the word stays as typed (never turned Vietnamese: "dans" stays "dans").
+ * letters: the word's keys, a-z in any case. The platform keeps the list and adds the learned words at start.
+ */
+void vAutoSwitchLearnedClear();
+void vAutoSwitchLearnedAdd(const char* letters, const int& side);
+bool vAutoSwitchIsLearned(const char* letters, const int& side);
+/** The keys' letters in lowercase ("Dans" -> "dans") into out (at least 40 bytes); false if a key is no letter a-z. */
+bool vAutoSwitchLettersOf(const Uint32* keys, const int& count, char* out);
+
 #endif /* Engine_h */

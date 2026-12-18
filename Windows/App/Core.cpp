@@ -5,6 +5,7 @@
 #include "Prefs.h"
 #include "ExcludedApps.h"
 #include "Shortcuts.h"
+#include "LearnedWords.h"
 #include "Engine.h"
 #include <psapi.h>
 #include <mmsystem.h>
@@ -131,6 +132,7 @@ static bool _enPrevRestored = false;   // _enPrevKeys[0] was put back to English
 struct AutoFixUndo {
     bool active; bool breakGone; int removeCount; wchar_t text[MAX_BUFF + 1]; int textCount; int language;   // breakGone: the first Backspace took the break key (D61)
     Uint32 keys[MAX_BUFF]; int keyCount;   // the keys of the original word (English mode can go on typing it after an undo, D32)
+    int learnSide; char learnLetters[48];  // BaKey (LearnedWords.h): undoing this fix teaches the word, -1 = nothing to learn
 };
 static AutoFixUndo _autoFixUndo = {};
 // after an undo the restored word stays the current word; finishing it unchanged doesn't redo the fix (D32)
@@ -138,6 +140,11 @@ static Uint32 _undoneKeys[MAX_BUFF];
 static int _undoneCount = 0;
 
 static void StartEnglishWord(bool valid) { _enCount = 0; _enValid = valid; _enAfterShortcut = false; }
+// BaKey (LearnedWords.h): an undone fix counts as a correction once the next key keeps the word as put back (a space,
+// Enter, Tab or punctuation). Backspace or a letter (the undo was a way into the word: D61, still open), a click or a
+// switch: it doesn't count.
+static int _learnSide = -1; static char _learnLetters[48];
+static void LearnDrop() { _learnSide = -1; }
 static void ResetEnglishWord(bool valid) { _enAfterDouble = false; _undoneCount = 0; StartEnglishWord(valid); _enPrevN = 0; _enNavOffset = 0; vAutoSwitchForget(); }   // also the D51 round trip: after a click or a switch → must not bring the old word back
 
 // ---- BaKey: text shortcuts (Shortcuts.h) ------------------------------------------------------------------
@@ -401,6 +408,7 @@ void reloadSettings() {
     vAccentHoldMs = std::max(150, std::min(2000, prefs::getInt(L"AccentHoldMs", 450)));           // trilingual fork: French words stay as typed, dead keys compose
     vUseSmartSwitchKey = prefs::getInt(L"UseSmartSwitchKey", 1);
     shortcuts::reload();                                         // BaKey: text shortcuts
+    learned::reload();                                           // BaKey: words learned from corrections
     LoadAutoSwitchPerApp();
     vAutoSwitchByTyping = AutoSwitchPaused() ? 0 : AutoSwitchForApp(_frontApp);
     _excludedApps = excluded::exeNames();
@@ -475,7 +483,7 @@ static bool checkHotKey(int hotKeyData, unsigned flags, bool checkKeyCode = true
 // a key or click with modifiers held: releasing them afterwards isn't the modifier-only hotkey
 static void cancelModifierHotkey() { _lastFlag = 0; if (_flag & (F_SHIFT | F_CONTROL | F_ALT | F_WIN)) _modifierChordUsed = true; }
 static void switchLanguage(const char* via) {
-    PauseAutoSwitchAfterManual();
+    PauseAutoSwitchAfterManual(); LearnDrop();
     _autoFixUndo.active = false;
     ResetEnglishWord(true);
     vLanguage = vLanguage == 0 ? 1 : 0;
@@ -486,7 +494,7 @@ static void switchLanguage(const char* via) {
 }
 void setLanguageByUser(int lang) {
     if (vLanguage == lang) return;
-    PauseAutoSwitchAfterManual(); _autoFixUndo.active = false; ResetEnglishWord(true);
+    PauseAutoSwitchAfterManual(); _autoFixUndo.active = false; ResetEnglishWord(true); LearnDrop();
     vLanguage = lang; TLManual("menu", vLanguage); VKLanguageChanged(true); startNewSession();
 }
 void setLanguageQuiet(int lang) {
@@ -509,7 +517,7 @@ static bool windowsShortcut(DWORD vk, unsigned flag) {
 }
 /// Volume, media, browser and launch keys, PrintScreen: they go on and the picker stays open.
 static bool deviceKey(DWORD vk) { return vk == VK_SNAPSHOT || (vk >= VK_BROWSER_BACK && vk <= VK_LAUNCH_APP2); }
-void resetTyping() { ResetEnglishWord(true); _autoFixUndo.active = false; startNewSession(); ScReset(true); }
+void resetTyping() { ResetEnglishWord(true); _autoFixUndo.active = false; LearnDrop(); startNewSession(); ScReset(true); }
 void setFieldMode(int mode) { _fieldMode = mode; ScReset(true); }
 void insertText(const std::wstring& text) {
     resetTyping();
@@ -523,8 +531,11 @@ static bool IsWordStartKey(Uint16 key, bool shift) { return IsWhitespaceKey(key)
 static bool IsLetterKey(Uint16 key) { for (Uint16 k : {KEY_A,KEY_B,KEY_C,KEY_D,KEY_E,KEY_F,KEY_G,KEY_H,KEY_I,KEY_J,KEY_K,KEY_L,KEY_M,KEY_N,KEY_O,KEY_P,KEY_Q,KEY_R,KEY_S,KEY_T,KEY_U,KEY_V,KEY_W,KEY_X,KEY_Y,KEY_Z}) if (k == key) return true; return false; }
 static wchar_t CharacterOf(Uint32 data) { return (data & CHAR_CODE_MASK) ? (wchar_t)(data & 0xFFFF) : (wchar_t)keyCodeToCharacter(data); }
 
-static void RememberAutoFix(int correctedCount) {
+/// learnSide (LearnedWords.h): 0 a word turned Vietnamese in English mode, 1 a word put back to its keys in Vietnamese
+/// mode, -1 another fix (a doubled key)
+static void RememberAutoFix(int correctedCount, int learnSide = -1) {
     _autoFixUndo.active = false;
+    _autoFixUndo.learnSide = -1;
     if (vAutoSwitchUndoCount <= 0 || correctedCount <= 0) return;
     for (int x = 0; x < vAutoSwitchUndoCount; x++) if ((vAutoSwitchUndoData[x] & 0xFFFF) == KEY_SPACE && !(vAutoSwitchUndoData[x] & CHAR_CODE_MASK)) return;
     Uint16 breakChar = keyCodeToCharacter(_keycode | ((_flag & F_SHIFT) || ((_flag & F_CAPS) && IsLetterKey(_keycode)) ? CAPS_MASK : 0));   // Caps Lock shifts letters only (Space + CAPS_MASK is 0)
@@ -538,6 +549,12 @@ static void RememberAutoFix(int correctedCount) {
         _autoFixUndo.keys[_autoFixUndo.keyCount++] = vAutoSwitchUndoData[x];
     }
     _autoFixUndo.removeCount = correctedCount + 1; _autoFixUndo.language = vLanguage; _autoFixUndo.breakGone = false; _autoFixUndo.active = true;
+    // the word's letters: the keys typed (English mode), or the keys put back (Vietnamese mode)
+    bool letters = learnSide == 0 ? _autoFixUndo.keyCount > 0 && vAutoSwitchLettersOf(_autoFixUndo.keys, _autoFixUndo.keyCount, _autoFixUndo.learnLetters)
+                 : learnSide == 1 ? vAutoSwitchRestoredCount > 0 && vAutoSwitchLettersOf(vAutoSwitchRestoredKeys, vAutoSwitchRestoredCount, _autoFixUndo.learnLetters) &&
+                                    vAutoSwitchIsVietnameseSpelling(_autoFixUndo.learnLetters)   // a word "restore if wrong spelling" would put back anyway: nothing to learn
+                 : false;
+    if (letters) _autoFixUndo.learnSide = learnSide;
 }
 static bool UndoAutoFixWithBackspace() {
     if (!_autoFixUndo.active) return false;
@@ -548,6 +565,7 @@ static bool UndoAutoFixWithBackspace() {
     batchText(_autoFixUndo.text, _autoFixUndo.textCount);
     flushBatch();
     TLUndo();
+    _learnSide = _autoFixUndo.learnSide; memcpy(_learnLetters, _autoFixUndo.learnLetters, sizeof _learnLetters);
     if (vLanguage != _autoFixUndo.language) { vLanguage = _autoFixUndo.language; VKLanguageChanged(true); }
     startNewSession();
     ResetEnglishWord(false);   // the cursor is at the end of a word we didn't see typed
@@ -569,7 +587,7 @@ static void AutoSwitchTo(int language, const char* rule) {
 }
 static void ApplyAutoSwitchToEnglish(int correctedCount, bool atWordBreak) {
     vAutoSwitchRequest = -1;
-    if (atWordBreak) RememberAutoFix(correctedCount); else _autoFixUndo.active = false;
+    if (atWordBreak) RememberAutoFix(correctedCount, 1); else _autoFixUndo.active = false;
     AutoSwitchTo(0, atWordBreak ? "vi_word_to_en" : "double_key");
     ResetEnglishWord(atWordBreak && IsWhitespaceKey(_keycode));   // mid-word: the rest of this word is not a whole word
     // D35: the word just put back to English is the previous word for look-back ("em is" + "ạ" -> "em í ạ")
@@ -639,7 +657,7 @@ static bool HandleEnglishKeyForAutoSwitch() {
         memcpy(_enPrevKeys[0], _enKeys, count * sizeof(Uint32)); _enPrevCounts[0] = count; if (_enPrevN < 2) _enPrevN++;
     } else _enPrevN = 0;
     if (!converted) return false;
-    int correctedCount = pData->newCharCount; SendEngineOutput(); RememberAutoFix(correctedCount); AutoSwitchTo(1, "en_word_to_vi");
+    int correctedCount = pData->newCharCount; SendEngineOutput(); RememberAutoFix(correctedCount, 0); AutoSwitchTo(1, "en_word_to_vi");
     return true;
 }
 
@@ -804,6 +822,13 @@ static int HandleAccentKey(DWORD vk) {
 /// The key in _keycode/_flag, past hotkeys, exclusions and password fields: Telex and auto switch. true = consumed
 /// (the engine sent its own output), false = the key goes on to the app as typed.
 static bool ProcessTypingKey() {
+    if (_learnSide >= 0) {   // BaKey: the key right after an undo says whether it was a correction (LearnedWords.h)
+        bool shift = _flag & F_SHIFT;
+        bool keeps = !(OTHER_CONTROL_KEY) && (IsWhitespaceKey(_keycode) || _keycode == KEY_COMMA || _keycode == KEY_DOT || _keycode == KEY_SEMICOLON ||
+                     (shift && (_keycode == KEY_SLASH || _keycode == KEY_1 || _keycode == KEY_0)));
+        if (keeps) learned::noteCorrection(_learnLetters, _learnSide);
+        LearnDrop();
+    }
 
     // Backspace right after an automatic correction (D61): the first takes only the break key and keeps the
     // correction ("được " ⌫ "," -> "được,"); a second one right after undoes it. Any other key ends that chance
@@ -873,7 +898,7 @@ static bool TryExpandShortcut(DWORD vk) {
     TLEndWord("shortcut");
     // Backspace undo: the text and the space, back to the shortcut as typed
     int shown = 0; for (wchar_t c : out) if (!IS_LOW_SURROGATE(c)) shown++;   // a Backspace takes a whole emoji
-    _autoFixUndo = {};
+    _autoFixUndo = {}; _autoFixUndo.learnSide = -1;
     int n = 0; for (wchar_t c : _scWord) if (n < MAX_BUFF) _autoFixUndo.text[n++] = c;
     _autoFixUndo.textCount = n; _autoFixUndo.keyCount = 0; _autoFixUndo.removeCount = shown; _autoFixUndo.language = vLanguage;
     _autoFixUndo.breakGone = false;
@@ -996,7 +1021,7 @@ static LRESULT CALLBACK mouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
         cancelModifierHotkey();   // Ctrl+Shift-click: the modifiers were for the click, so releasing them isn't the Ctrl+Shift hotkey
         _hotkeyVk = 0; _emojiVk = 0;   // a missed key-up (focus change, lock screen) must not swallow the next Alt+Z
         if (excludedAppInFront()) return CallNextHookEx(_mouseHook, nCode, wParam, lParam);   // an excluded app: Vikey stays out
-        _autoFixUndo.active = false; TLNoteClick(); ScReset(true);
+        _autoFixUndo.active = false; LearnDrop(); TLNoteClick(); ScReset(true);
         if (vLanguage == 0) ResetEnglishWord(true);
         else vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
     }
