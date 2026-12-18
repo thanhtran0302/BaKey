@@ -3,12 +3,12 @@
 #   $iscc = & Windows/installer/install-inno.ps1
 $ErrorActionPreference = 'Stop'
 
-# ISCC.exe itself carries no version: Compil32.exe next to it does
+# ISCC prints its version in its banner ("Compiler engine version: Inno Setup 6.7.1")
 function Find-Iscc {
     $all = Get-ChildItem -Path 'C:\Program Files\Inno Setup*\ISCC.exe', 'C:\Program Files (x86)\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue |
         ForEach-Object {
-            $i = (Get-Item (Join-Path $_.DirectoryName 'Compil32.exe') -ErrorAction SilentlyContinue).VersionInfo
-            $v = if ($i) { [version]('{0}.{1}.{2}' -f $i.FileMajorPart, $i.FileMinorPart, $i.FileBuildPart) } else { [version]'0.0' }
+            $banner = (& $_.FullName '/?' 2>&1 | Out-String)
+            $v = if ($banner -match 'Inno Setup (\d+)\.(\d+)\.(\d+)') { [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])" } else { [version]'0.0' }
             Write-Host "found $($_.FullName): $v"
             [pscustomobject]@{ Path = $_.FullName; Version = $v }
         }
