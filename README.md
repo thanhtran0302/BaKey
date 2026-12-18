@@ -87,7 +87,9 @@ Sources dans [`design/`](design/) (`BaKey.svg`, et `BaKey-small.svg` pour 16 à 
 
 ## Licence et crédits
 
-BaKey est un fork de [Vikey](https://github.com/tonyminibot/Vikey), créé par [Tony Dinh](https://tonydinh.com)
+BaKey est créé par [Thanh Tran](https://github.com/thanhtran0302).
+
+C'est un fork de [Vikey](https://github.com/tonyminibot/Vikey), créé par [Tony Dinh](https://tonydinh.com)
 (Đinh Quang Trung), lui-même basé sur [OpenKey](https://github.com/tuyenvm/OpenKey) de Tuyen Mai. Merci à eux :
 le moteur Telex, la bascule automatique et la plupart de l'application viennent de leur travail.
 

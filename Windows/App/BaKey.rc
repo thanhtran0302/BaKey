@@ -15,11 +15,11 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "BaKey"
+      VALUE "CompanyName", "Thanh Tran"
       VALUE "FileDescription", "BaKey - Vietnamese, English and French typing"
       VALUE "FileVersion", VIKEY_VERSION
       VALUE "InternalName", "BaKey"
-      VALUE "LegalCopyright", "GPL-3.0. Fork of Vikey by Tony Dinh, based on OpenKey by Tuyen Mai."
+      VALUE "LegalCopyright", "Thanh Tran. GPL-3.0. Fork of Vikey by Tony Dinh, based on OpenKey by Tuyen Mai."
       VALUE "OriginalFilename", "BaKey.exe"
       VALUE "ProductName", "BaKey"
       VALUE "ProductVersion", VIKEY_VERSION
