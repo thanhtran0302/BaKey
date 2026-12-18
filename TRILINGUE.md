@@ -25,6 +25,28 @@ connaît maintenant deux langues « non vietnamiennes » au lieu d'une :
 Tout est derrière `vFrench` (préférence `French`, activée par défaut dans l'app). Quand il est à 0, le moteur se
 comporte exactement comme Vikey : `Tools/autoswitch/check.sh` passe sans aucun changement.
 
+## Accents automatiques (« tres » → « très »)
+
+Pour qui tape le français sans accents : à la fin du mot (espace , ; ! ? : ou parenthèse fermante), BaKey remet les
+accents d'après le dictionnaire (`Engine/FrenchAccentsData.h`, généré par `Tools/autoswitch/build_accents.py` depuis
+`fr_50k.txt`). Réglage : page **Accents → Accents français automatiques** (préférence `FrenchAccents`, activée par
+défaut dans l'app, `vFrenchAccents` = 0 dans le moteur pour que `check.sh` reste celui de Vikey).
+
+- Seuls les mots qui s'écrivent d'une seule façon au moins 90 % du temps : `tres` → très, `deja` → déjà, `etre` → être,
+  `montee` → montée. Les mots à deux orthographes restent tels quels : a/à, ou/où, la/là, sur/sûr, du/dû, cote/côté.
+- Participes : `mange` reste « mange », mais devient « mangé » après un auxiliaire ou un adverbe (`j'ai mange`,
+  `pas fatigue`, `très fatigue`). `je prefere` → préfère, `j'ai prefere` → préféré.
+- Un mot que l'anglais a aussi (`role`, `cafe`, `hotel`) ne prend ses accents qu'après un mot français
+  (`le role` → le rôle, `l'hotel` → l'hôtel) ; `the role of the cafe` reste en anglais, `he` ne devient jamais « hé ».
+- Le vietnamien ne bouge pas : `ca` reste « ca » sauf après un mot français (`comme ca` → comme ça), et après un mot
+  vietnamien un mot anglais reste anglais (`xem video`). Sur 107 000 mots de chats vietnamiens/anglais de Vikey,
+  3 mots changent (schema, Serie, relies).
+- Pas au point (« . ») : `schema.sql` resterait sinon « schéma.sql ». Ni Entrée (D62).
+- Deux fois Retour arrière juste après remettent le mot tel qu'il a été tapé, comme les autres corrections.
+
+Mesure : 100 messages mélangés, français tapé sans accents (`run.sh`, 2e partie) : 70 mots faux sans la fonction,
+18 avec (presque tous des mots ambigus : à, où, sûr, ça après du vietnamien). Cas fixés : `trilingual/accents.tsv`.
+
 ## Mesures (18/12/2026)
 
 `Tools/autoswitch/trilingual/run.sh` tape 100 messages mélangés FR/VI/EN (`mixed_fr_vi_en.txt`, écrits à la main

@@ -173,6 +173,10 @@ int vTeencode = 1;   //on by default (Tony, 2026-10-31)
 #define AS_FRENCH_DEFAULT 0
 #endif
 int vFrench = AS_FRENCH_DEFAULT;      //trilingual fork: French counts as a second not-Vietnamese language next to English
+#ifndef AS_FRENCH_ACCENTS_DEFAULT
+#define AS_FRENCH_ACCENTS_DEFAULT 0
+#endif
+int vFrenchAccents = AS_FRENCH_ACCENTS_DEFAULT;   //BaKey: French words typed without accents get them ("tres" -> "très")
 int vTelexStyle = 0;  //Telex (D56); 1 and 2 are the Simple Telex styles from OpenKey
 #include "TeencodeData.h"
 static bool _teenRule = false;   //this word is valid only by a teencode rule: kept at its end only if it's a known word
@@ -2702,3 +2706,137 @@ int vAutoSwitchWordSide(const Uint32* keys, const int& count) {
     return -1;
 }
 
+
+// ---- BaKey: French accents put back ("tres" -> "très") ---------------------------------------------------------
+// Tools/autoswitch/build_accents.py keeps only the words that are written one way with accents nearly all the time:
+// "a" (a/à), "ou" (ou/où), "la" (la/là), "sur" (sur/sûr), "trouve" (trouve/trouvé) are not in the list and stay as typed.
+#include "FrenchAccentsData.h"
+#define FA_VN_PREV_MARGIN 15 //a word typed in Vietnamese mode reads French when French has it this much more often
+#define FA_SIDE_MARGIN 5    //a word before reads French when French has it this much more often than English
+#define FA_EN_CTX_MAX 10    //after a French word: unless English is this much more common ("he" stays "he", never "hé")
+#define FA_EN_RARE 20       //English this much rarer doesn't count, even after an English word ("check ca" -> "check ça")
+
+/** The spelling with accents (accented), the participle after an auxiliary (participle, "" if none) and when it applies
+ *  (level: 1 after an auxiliary or an adverb, 2 after an auxiliary only). Returns the score, AS_MISSING if not listed. */
+static int faLookup(const char* word, const char** accented, const char** participle = NULL, int* level = NULL) {
+    int lo = 0, hi = kFrenchAccentCount - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) >> 1;
+        const char* w = kFrenchAccentWords + kFrenchAccentOffsets[mid];
+        int c = strcmp(w, word);
+        if (c == 0) {
+            *accented = w + strlen(w) + 1;
+            if (participle) *participle = *accented + strlen(*accented) + 1;
+            if (level) *level = kFrenchAccentAux[mid];
+            return kFrenchAccentScores[mid];
+        }
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return AS_MISSING;
+}
+
+/** Lowercase a..z letters only; false otherwise. */
+static bool faLower(const char* in, char* out, const int& size) {
+    int n = 0;
+    for (; in[n]; n++) {
+        char c = in[n];
+        if (n >= size - 1) return false;
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (c < 'a' || c > 'z') return false;
+        out[n] = c;
+    }
+    out[n] = 0;
+    return true;
+}
+
+/** 1: the word reads French, -1: English, 0: nothing to go by. */
+static int faWordSide(const char* letters) {
+    char w[AS_KEY_LEN];
+    if (!letters || !letters[0] || !faLower(letters, w, AS_KEY_LEN)) return 0;
+    const char* acc;
+    int fr = asFrenchLookup(w), fa = faLookup(w, &acc), en = asEnglishOnlyScore(w);
+    if (fa > fr) fr = fa;
+    if (fr != AS_MISSING && (en == AS_MISSING || fr >= en + FA_SIDE_MARGIN)) return 1;
+    return en != AS_MISSING ? -1 : 0;
+}
+
+int vFrenchAccentWord(const char* letters, const char* previous, const int& previousLanguage, const bool& vietnameseReading, Uint16* out) {
+    if (!vFrenchAccents || !vFrench) return 0;
+    char w[AS_KEY_LEN];
+    if (!faLower(letters, w, AS_KEY_LEN)) return 0;
+    int n = (int)strlen(w);
+    if (n < 2) return 0;
+    const char* acc = NULL, *part = NULL;
+    int level = 0;
+    int fa = faLookup(w, &acc, &part, &level);
+    if (fa == AS_MISSING) return 0;
+    if (level) {   //"mange" or "mangé": the participle after an auxiliary ("j'ai mange"), or an adverb ("pas fatigue")
+        static const char* aux[] = {"ai", "as", "a", "avons", "avez", "ont", "avait", "avais", "avaient", "avions", "aviez", "aura",
+            "aurai", "auras", "aurez", "aurons", "auront", "aurait", "aurais", "auraient", "eu", "suis", "es", "est", "sommes", "etes",
+            "sont", "etait", "etais", "etaient", "ete", "etre", "avoir", "sera", "serai", "seras", "serez", "serons", "seront", "serait",
+            "serais", NULL};
+        static const char* adverbs[] = {"pas", "jamais", "deja", "bien", "mal", "trop", "tres", "plus", "vraiment", "encore",
+            "tellement", "si", "assez", NULL};
+        char p[AS_KEY_LEN];
+        bool hit = false;
+        if (previousLanguage != 2 && previous && faLower(previous, p, AS_KEY_LEN)) {   //Vietnamese "ai" (who) is no auxiliary
+            for (int i = 0; aux[i] && !hit; i++) hit = !strcmp(p, aux[i]);
+            for (int i = 0; level == 1 && adverbs[i] && !hit; i++) hit = !strcmp(p, adverbs[i]);
+        }
+        if (hit) acc = part;
+    }
+    if (!strcmp(acc, w)) return 0;   //"mange" elsewhere: as typed
+    asInitLetters();
+    int side = previousLanguage == 1 ? 1 : faWordSide(previous);
+    //typed in Vietnamese: French only when French has it far more often than Vietnamese and English ("le", "comme";
+    //"Ai" is who, "content" is English, and after "dữ liệu" a word English has too stays English: "retention")
+    if (previousLanguage == 2) {
+        char p[AS_KEY_LEN];
+        int pf = AS_MISSING, other = AS_MISSING;
+        if (faLower(previous, p, AS_KEY_LEN)) {
+            const char* a;
+            pf = std::max(asFrenchLookup(p), faLookup(p, &a));
+            other = std::max(asEnglishOnlyScore(p), vAutoSwitchWordScore(1, p, NULL, NULL));
+        }
+        side = pf != AS_MISSING && pf >= other + FA_VN_PREV_MARGIN ? 1 : -1;
+    }
+    int en = asEnglishOnlyScore(w);
+    if (en != AS_MISSING && en + FA_EN_RARE > fa) {
+        if (side < 0) return 0;                                  //"the cafe", "a different"
+        if (side == 0) return 0;                                 //"cafe", "different" alone: maybe English
+        if (side > 0 && en > fa + FA_EN_CTX_MAX) return 0;       //"he": English by far
+    }
+    if (vietnameseReading) {
+        int vn = vAutoSwitchWordScore(1, w, NULL, NULL);
+        if (vn != AS_MISSING && !(side > 0 && fa >= vn)) return 0;   //"ca" stays ca, unless the word before is French
+    }
+    //the accented spelling (UTF-8, letters of Latin-1 only), with the case typed
+    int k = 0;
+    for (const unsigned char* p = (const unsigned char*)acc; *p; k++) {
+        Uint16 c;
+        if (*p < 0x80) c = *p++;
+        else if ((*p & 0xE0) == 0xC0 && p[1]) { c = (Uint16)(((p[0] & 0x1F) << 6) | (p[1] & 0x3F)); p += 2; }
+        else return 0;
+        if (k >= n) return 0;
+        if (letters[k] >= 'A' && letters[k] <= 'Z') {
+            if (c >= 'a' && c <= 'z') c -= 32;
+            else if (c == 0xFF) c = 0x178;
+            else if (c >= 0xE0 && c <= 0xFE && c != 0xF7) c -= 0x20;
+        }
+        out[k] = c;
+    }
+    return k == n ? n : 0;
+}
+
+int vCurrentWordPlain(char* out, const int& size) {
+    if (!wordFitsBuffer() || _index >= size) return -1;
+    for (int i = 0; i < _index; i++) {
+        Uint32 d = TypingWord[i];
+        if (d & (TONE_MASK | TONEW_MASK | MARK_MASK | CHAR_CODE_MASK | PURE_CHARACTER_MASK)) return -1;
+        Uint16 c = keyCodeToCharacter(d & (CHAR_MASK | CAPS_MASK));
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return -1;
+        out[i] = (char)c;
+    }
+    out[_index] = 0;
+    return _index;
+}

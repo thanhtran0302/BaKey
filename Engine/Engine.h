@@ -234,4 +234,19 @@ void vSetCheckSpelling();
 wstring utf8ToWideString(const string& str);
 string wideStringToUtf8(const wstring& str);
 
+/** BaKey: French words typed without accents get them at their end ("tres" -> "très"), 0 = off (default here). */
+extern int vFrenchAccents;
+/**
+ * BaKey: at a word break, the French spelling with accents of the letters typed (a..z as typed, "Tres"), or 0 when the
+ * word stays as it is: not in the list, a word with two common spellings (a/à, ou/où), or a word English or Vietnamese
+ * has too ("he", "ca"), unless the word before reads French. previous: the letters of the word before ("" if none);
+ * previousLanguage: 1 = the word before was French for sure (it had accents, or l' d' j'...), 2 = it was typed in
+ * Vietnamese (a word English has too then stays English: "dữ liệu retention"), 0 = go by its letters. vietnameseReading: the word could still be
+ * Vietnamese (no auto switch decided it was not). Writes the characters to out (as many as letters) and returns how many.
+ */
+int vFrenchAccentWord(const char* letters, const char* previous, const int& previousLanguage, const bool& vietnameseReading, Uint16* out);
+/** BaKey: the word being typed as it shows on screen, when Telex changed none of its letters ("role", not "rỏle"):
+ *  writes its letters (a..z, A..Z) to out and returns how many; -1 when a letter has a mark or isn't a..z. */
+int vCurrentWordPlain(char* out, const int& size);
+
 #endif /* Engine_h */
