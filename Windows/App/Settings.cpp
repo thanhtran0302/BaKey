@@ -71,7 +71,7 @@ static void loadPalette() {
               RGB(52, 51, 72), RGB(44, 44, 47), RGB(84, 200, 120), RGB(58, 58, 62)};
 }
 
-struct Fonts { HFONT body, bodySemi, small, smallSemi, caption, section, pageTitle, onbTitle, wordmark, wordmarkBig, mono, monoBold, icon, iconSmall; };
+struct Fonts { HFONT body, bodySemi, tiny, tinySemi, caption, section, pageTitle, onbTitle, wordmark, wordmarkBig, mono, monoBold, icon, iconSmall; };
 static std::map<int, Fonts> _fonts;
 static Fonts* F = nullptr;
 static int _dpi = 96;
@@ -90,7 +90,7 @@ static void useDpi(int dpi) {
     if (it == _fonts.end()) {
         auto mk = [](int px, int weight, const std::wstring& face) { return CreateFontW(-S(px), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face.c_str()); };
         Fonts fo;
-        fo.body = mk(14, FW_NORMAL, _face); fo.bodySemi = mk(14, FW_SEMIBOLD, _face); fo.small = mk(12, FW_NORMAL, _face); fo.smallSemi = mk(12, FW_SEMIBOLD, _face);
+        fo.body = mk(14, FW_NORMAL, _face); fo.bodySemi = mk(14, FW_SEMIBOLD, _face); fo.tiny = mk(12, FW_NORMAL, _face); fo.tinySemi = mk(12, FW_SEMIBOLD, _face);
         fo.caption = mk(13, FW_NORMAL, _face); fo.section = mk(14, FW_SEMIBOLD, _face); fo.pageTitle = mk(28, FW_SEMIBOLD, _faceDisplay);
         fo.onbTitle = mk(22, FW_SEMIBOLD, _faceDisplay); fo.wordmark = mk(22, FW_BOLD, _faceDisplay); fo.wordmarkBig = mk(30, FW_BOLD, _faceDisplay);
         fo.mono = mk(13, FW_NORMAL, L"Consolas"); fo.monoBold = mk(14, FW_BOLD, L"Consolas"); fo.icon = mk(16, FW_NORMAL, _iconFace); fo.iconSmall = mk(12, FW_NORMAL, _iconFace);
@@ -615,12 +615,12 @@ static void paintMain(HWND h) {
     drawWordmark(p.mem, F->wordmark, S(64), S(22) + (S(32) - tm.tmHeight) / 2);
     // the typing mode: a card with the switch and its shortcut
     card(g, S(16), S(74), S(SB - 32), S(116));
-    RECT lr = {S(30), S(84), S(SB - 30), S(104)}; text(p.mem, t("mode.label"), lr, F->smallSemi, P.secondary);
+    RECT lr = {S(30), S(84), S(SB - 30), S(104)}; text(p.mem, t("mode.label"), lr, F->tinySemi, P.secondary);
     RECT hr = {S(30), S(150), S(SB - 30), S(178)};
-    text(p.mem, f("hint", {hotkeyDisplay(currentHotkey())}), hr, F->small, P.secondary, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    text(p.mem, f("hint", {hotkeyDisplay(currentHotkey())}), hr, F->tiny, P.secondary, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     // footer: the version
     RECT vr = {S(24), p.rc.bottom - S(36), S(SB - 16), p.rc.bottom - S(14)};
-    text(p.mem, std::wstring(i18n::appName()) + L" " VIKEY_VERSION_W, vr, F->small, P.tertiary);
+    text(p.mem, std::wstring(i18n::appName()) + L" " VIKEY_VERSION_W, vr, F->tiny, P.tertiary);
 }
 
 static void paintPage(HWND h) {
@@ -1042,7 +1042,7 @@ static void paintOnboarding(HWND h) {
     if (icon) { DrawIconEx(mem, x0, S(OP), icon, S(48), S(48), 0, nullptr, DI_NORMAL); DestroyIcon(icon); }
     drawWordmark(mem, F->wordmark, x0 + S(62), S(OP) - S(2));
     RECT tl = {x0 + S(62), S(OP) + S(26), right - S(90), S(OP) + S(48)}; text(mem, t("onb.tagline"), tl, F->caption, P.secondary, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    RECT st = {right - S(120), S(OP), right, S(OP) + S(20)}; text(mem, f("onb.step", {std::to_wstring(_step + 1), std::to_wstring((int)S_COUNT)}), st, F->smallSemi, P.secondary, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+    RECT st = {right - S(120), S(OP), right, S(OP) + S(20)}; text(mem, f("onb.step", {std::to_wstring(_step + 1), std::to_wstring((int)S_COUNT)}), st, F->tinySemi, P.secondary, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
     float segW = (cw - SF(6) * (S_COUNT - 1)) / S_COUNT;
     for (int i = 0; i < S_COUNT; i++) roundRect(g, RectF(x0 + i * (segW + SF(6)), (float)S(OP) + SF(66), segW, SF(4)), SF(2), gp(i <= _step ? P.accent : P.ctrlDown), Color(0, 0, 0, 0));
     auto title = [&](const std::wstring& tx, int y) { RECT r = {x0, y, right, y + S(32)}; text(mem, tx, r, F->onbTitle, P.text); return textWidth(mem, F->onbTitle, tx); };
@@ -1068,7 +1068,7 @@ static void paintOnboarding(HWND h) {
         for (int i = 0; i < 8; i++) {
             int x = x0 + pad + (i % 4) * colW, y = top + pad + (i / 4) * rowH;
             int kw = keycap(LETTERS[i][0], x, y);
-            label(L"→", x + kw + S(8), y, S(28), P.tertiary, F->small);
+            label(L"→", x + kw + S(8), y, S(28), P.tertiary, F->tiny);
             label(LETTERS[i][1], x + kw + S(26), y, S(28), P.text, F->section);
         }
         int ty = top + pad + 2 * rowH + S(2);
@@ -1077,7 +1077,7 @@ static void paintOnboarding(HWND h) {
         for (int i = 0; i < 6; i++) {
             int x = x0 + pad + (i % 3) * colW, y = ty + S(12) + (i / 3) * rowH;
             int kw = keycap(TONES[i].key, x, y);
-            label(L"→", x + kw + S(8), y, S(28), P.tertiary, F->small);
+            label(L"→", x + kw + S(8), y, S(28), P.tertiary, F->tiny);
             label(TONES[i].result, x + kw + S(26), y, S(28), P.text, F->section);
             label(t(TONES[i].name), x + kw + S(46), y, S(28), P.secondary, F->caption);
         }
@@ -1089,7 +1089,7 @@ static void paintOnboarding(HWND h) {
             int y = _oy[2 + i], x = x0;
             label(t("onb.type"), x, y, S(22), P.secondary, F->caption); x += textWidth(mem, F->caption, t("onb.type")) + S(8);
             label(PRACTICE[i].keys, x, y, S(22), P.text, F->monoBold); x += textWidth(mem, F->monoBold, PRACTICE[i].keys) + S(8);
-            label(L"→", x, y, S(22), P.tertiary, F->small); x += textWidth(mem, F->small, L"→") + S(8);
+            label(L"→", x, y, S(22), P.tertiary, F->tiny); x += textWidth(mem, F->tiny, L"→") + S(8);
             label(PRACTICE[i].result, x, y, S(22), P.text, F->caption);
             bool focus = _practiceEdit[i] && GetFocus() == _practiceEdit[i];
             RectF box((float)x0, (float)(y + S(24)), (float)(cw - S(40)), SF(40));
@@ -1230,10 +1230,10 @@ static int paintAck(HDC dc, Graphics* g, int top, bool draw) {   // returns the 
             auto& c = s.items[i]; int ry = y + i * S(48);
             if (draw) {
                 if (i && g) { Pen sp(gp(P.border), SF(1)); g->DrawLine(&sp, (float)x0 + SF(14), (float)ry, (float)right - SF(14), (float)ry); }
-                int lw = textWidth(dc, F->small, c.license);
+                int lw = textWidth(dc, F->tiny, c.license);
                 std::vector<Seg> name = {{c.name, c.url, F->body, P.accent}}; drawSegs(dc, name, x0 + S(14), ry + S(6), right - x0 - lw - S(40), false, _ackLinks);
-                RECT lr = {right - S(14) - lw, ry, right - S(14), ry + S(48)}; text(dc, c.license, lr, F->small, P.secondary, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
-                RECT br = {x0 + S(14), ry + S(26), right - lw - S(28), ry + S(44)}; text(dc, c.by, br, F->small, P.secondary, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+                RECT lr = {right - S(14) - lw, ry, right - S(14), ry + S(48)}; text(dc, c.license, lr, F->tiny, P.secondary, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+                RECT br = {x0 + S(14), ry + S(26), right - lw - S(28), ry + S(44)}; text(dc, c.by, br, F->tiny, P.secondary, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
             }
         }
         y += ch + S(22);
@@ -1284,15 +1284,15 @@ static LRESULT CALLBACK aboutProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, S(88), S(88), LR_DEFAULTCOLOR);
         if (icon) { DrawIconEx(mem, (W - S(88)) / 2, S(30), icon, S(88), S(88), 0, nullptr, DI_NORMAL); DestroyIcon(icon); }
         drawWordmark(mem, F->wordmarkBig, (W - wordmarkWidth(mem, F->wordmarkBig)) / 2, S(128));
-        RECT r2 = {0, S(170), W, S(190)}; text(mem, f("about.version", {VIKEY_VERSION_W}), r2, F->small, P.secondary, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        RECT r2 = {0, S(170), W, S(190)}; text(mem, f("about.version", {VIKEY_VERSION_W}), r2, F->tiny, P.secondary, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         RECT r3 = {S(20), S(196), W - S(20), S(220)}; text(mem, t("about.tagline"), r3, F->body, P.text, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         _aboutLinks.clear(); int y = S(246);
         std::vector<std::vector<Seg>> lines = {
-            {{t("about.fork"), L"", F->small, P.secondary}, {L"Vikey", L"https://vikey.app", F->small, P.accent}, {t("about.fork_by"), L"", F->small, P.secondary}},
-            {{t("about.based"), L"", F->small, P.secondary}, {L"OpenKey", L"https://github.com/tuyenvm/OpenKey", F->small, P.accent}, {t("about.based_by"), L"", F->small, P.secondary}},
-            {{t("about.license"), L"", F->small, P.secondary}},
+            {{t("about.fork"), L"", F->tiny, P.secondary}, {L"Vikey", L"https://vikey.app", F->tiny, P.accent}, {t("about.fork_by"), L"", F->tiny, P.secondary}},
+            {{t("about.based"), L"", F->tiny, P.secondary}, {L"OpenKey", L"https://github.com/tuyenvm/OpenKey", F->tiny, P.accent}, {t("about.based_by"), L"", F->tiny, P.secondary}},
+            {{t("about.license"), L"", F->tiny, P.secondary}},
             {},
-            {{L"GitHub", L"https://github.com/thanhtran0302/BaKey", F->small, P.accent}, {L"   ·   ", L"", F->small, P.tertiary}, {t("about.ack"), L"ack:", F->small, P.accent}}};
+            {{L"GitHub", L"https://github.com/thanhtran0302/BaKey", F->tiny, P.accent}, {L"   ·   ", L"", F->tiny, P.tertiary}, {t("about.ack"), L"ack:", F->tiny, P.accent}}};
         for (auto& l : lines) { if (l.empty()) { y += S(14); continue; } y += drawSegs(mem, l, 0, y, W, true, _aboutLinks) + S(4); }
         return 0; }
     case WM_ERASEBKGND: return 1;
@@ -1446,7 +1446,7 @@ void showTypingLog(HINSTANCE inst) {
     COLORREF white = RGB(255, 255, 255);
     HWND tg = makeChild(w, L"VikeyToggle", L"", WS_TABSTOP, S(20), S(314), S(130), S(26), C_LOGKEYS); setBg(tg, white); setToggle(tg, prefs::getInt(L"TypingLogKeys", 0) != 0);   // off by default (#15)
     makeChild(w, L"STATIC", t("log.keys"), SS_LEFT, S(160), S(318), S(560), S(22), 0, F->body);
-    makeChild(w, L"STATIC", t("log.keys.d"), SS_LEFT, S(160), S(342), S(580), S(52), 1, F->small);
+    makeChild(w, L"STATIC", t("log.keys.d"), SS_LEFT, S(160), S(342), S(580), S(52), 1, F->tiny);
     makeChild(w, L"STATIC", t("log.recent"), SS_LEFT, S(20), S(386), S(300), S(22), 0, F->bodySemi);
     _logList = makeChild(w, WC_LISTVIEWW, L"", LVS_REPORT | LVS_NOSORTHEADER | LVS_SINGLESEL, S(20), S(410), S(720), S(130), 0, F->body);
     ListView_SetExtendedListViewStyle(_logList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
