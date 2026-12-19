@@ -26,6 +26,17 @@ std::wstring appDataDir();
 bool launchAtLogin();
 void setLaunchAtLogin(bool on);
 
+/// BaKey's own builds from before the rename (1.0.x) were Vikey.exe in %LOCALAPPDATA%\Programs\Vikey, installed under
+/// upstream Vikey's AppId but listed as "BaKey" in Installed apps, and started at sign-in by the Run value "Vikey". The
+/// new installer has its own AppId and folder, so updating left that copy in place: it kept starting with Windows.
+/// The old copy's folder (InstallLocation, no trailing backslash), or empty when there is none.
+std::wstring oldBuildFolder();
+/// Removes that old copy like its uninstaller would (folder, uninstall entry, Run "Vikey"), without running the
+/// uninstaller: it would also delete the Start menu "BaKey" shortcut, which is now the new BaKey's. Our sign-in
+/// entry takes over if the old one was the only one. Call once the old copy is closed; a file still locked is retried
+/// at the next launch.
+void retireOldBuild();
+
 /// Settings from an OpenKey install (HKCU\SOFTWARE\TuyenMai\OpenKey), copied once.
 void migrateFromOpenKey();
 

@@ -136,6 +136,53 @@ void setLaunchAtLogin(bool on) {
     RegCloseKey(h);
 }
 
+static const wchar_t* OLD_UNINSTALL_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{7E2B5C1A-9D3F-4C7B-8E61-VIKEY0000001}_is1";
+
+static std::wstring regString(HKEY h, const wchar_t* name) {
+    wchar_t buf[MAX_PATH + 64] = {0}; DWORD size = sizeof(buf) - sizeof(wchar_t), type = 0;
+    if (RegQueryValueExW(h, name, nullptr, &type, (LPBYTE)buf, &size) != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) return L"";
+    return buf;
+}
+
+std::wstring oldBuildFolder() {
+    HKEY h; if (RegOpenKeyExW(HKEY_CURRENT_USER, OLD_UNINSTALL_KEY, 0, KEY_READ, &h) != ERROR_SUCCESS) return L"";
+    // upstream Vikey uses the same AppId but is listed as "Vikey": only ours is touched
+    std::wstring name = regString(h, L"DisplayName"), dir = regString(h, L"InstallLocation");
+    RegCloseKey(h);
+    if (name.rfind(L"BaKey", 0) != 0 || dir.empty()) return L"";
+    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
+    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (_wcsicmp(dir.c_str(), folderOf(exe).c_str()) == 0) return L"";   // never our own folder
+    return dir;
+}
+
+void retireOldBuild() {
+    std::wstring dir = oldBuildFolder(); if (dir.empty()) return;
+    std::wstring oldExe = dir + L"\\Vikey.exe";
+    HKEY run;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_READ | KEY_WRITE, &run) == ERROR_SUCCESS) {
+        std::wstring cmd = regString(run, OLD_RUN_VALUE);
+        if (!cmd.empty() && cmd[0] == L'"') cmd = cmd.substr(1, cmd.find(L'"', 1) - 1);
+        if (!cmd.empty() && _wcsicmp(cmd.c_str(), oldExe.c_str()) == 0) {
+            RegDeleteValueW(run, OLD_RUN_VALUE);
+            RegCloseKey(run); run = nullptr;
+            if (!launchAtLogin()) setLaunchAtLogin(true);   // it started at sign-in: BaKey does now
+        }
+        if (run) RegCloseKey(run);
+    }
+    WIN32_FIND_DATAW fd; HANDLE f = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (f != INVALID_HANDLE_VALUE) {
+        do {   // only what its installer put there: the app and Inno's unins000.exe/.dat/.msg
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            if (_wcsicmp(fd.cFileName, L"Vikey.exe") == 0 || _wcsnicmp(fd.cFileName, L"unins", 5) == 0) DeleteFileW((dir + L"\\" + fd.cFileName).c_str());
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    if (GetFileAttributesW(oldExe.c_str()) != INVALID_FILE_ATTRIBUTES) return;   // still locked: the uninstall entry stays, next launch tries again
+    RemoveDirectoryW(dir.c_str());
+    RegDeleteKeyW(HKEY_CURRENT_USER, OLD_UNINSTALL_KEY);
+}
+
 /// OpenKey's input type 2 / 3 were Simple Telex 1 / 2 (D56; VNI, 1, isn't in Vikey or BaKey). Its own one-time step, so people
 /// who moved from OpenKey before Vikey had the setting get it too; a style already chosen in Vikey stays.
 static void telexStyleFromOpenKey() {

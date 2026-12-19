@@ -165,6 +165,16 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
+/// The window belongs to BaKey's old Vikey.exe (in the folder its installer recorded), not to the upstream Vikey app.
+static bool isOldBuildWindow(HWND w, const std::wstring& folder) {
+    DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!p) return false;
+    wchar_t path[MAX_PATH]; DWORD n = MAX_PATH; bool ok = QueryFullProcessImageNameW(p, 0, path, &n) != 0;
+    CloseHandle(p); if (!ok) return false;
+    std::wstring exe = path; size_t at = exe.find_last_of(L"\\/");
+    return at != std::wstring::npos && _wcsicmp(exe.substr(0, at).c_str(), folder.c_str()) == 0;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     vikey::crash::install();           // a crash leaves a text report (no typed text) for the next launch
     vikey::crash::selfTestIfAsked();   // hidden: --crash-self-test
@@ -184,13 +194,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (t) { DWORD pid = 0; GetWindowThreadProcessId(t, &pid); AllowSetForegroundWindow(pid); PostMessageW(t, WM_APP + 3, 0, 0); }   // our foreground right goes to the running BaKey: its window comes to the front
         return 0;
     }
-    // Vikey (upstream, or BaKey's own builds from before the rename) running too: two keyboard hooks would change every
-    // word twice. Offer to close it; its hidden tray window quits on WM_CLOSE.
+    // Vikey running too: two keyboard hooks would change every word twice. Its hidden tray window quits on WM_CLOSE.
+    // BaKey's own build from before the rename (Vikey.exe, still started at sign-in after an update) is closed and
+    // removed without asking; the dialog is only for the upstream Vikey app.
+    std::wstring oldBuild = vikey::prefs::oldBuildFolder();
     if (HWND other = FindWindowW(L"VikeyTray", nullptr)) {
-        if (MessageBoxW(nullptr, vikey::i18n::t("vikey_running"), vikey::i18n::appName(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+        if (oldBuild.empty() || !isOldBuildWindow(other, oldBuild)) {
+            if (MessageBoxW(nullptr, vikey::i18n::t("vikey_running"), vikey::i18n::appName(), MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+        }
+        DWORD pid = 0; GetWindowThreadProcessId(other, &pid);
+        HANDLE proc = OpenProcess(SYNCHRONIZE, FALSE, pid);
         PostMessageW(other, WM_CLOSE, 0, 0);
         for (int i = 0; i < 50 && IsWindow(other); i++) Sleep(100);
+        if (proc) { WaitForSingleObject(proc, 3000); CloseHandle(proc); }   // the exe is unlocked once the process is gone
     }
+    if (!oldBuild.empty()) vikey::prefs::retireOldBuild();
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (vikey::updater::installPendingAtLaunch()) return 0;   // an update downloaded earlier installs now and relaunches BaKey
     vikey::prefs::migrateFromOpenKey();
