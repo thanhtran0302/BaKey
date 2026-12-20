@@ -11,5 +11,6 @@ void showTypingLog(HINSTANCE inst);
 void languageChanged(int lang);                     // the typing mode changed (Vietnamese / English-French)
 void uiLanguageChanged();                           // the interface language changed (I18n.h)
 /// Hidden --ui-shots=<folder>: every window in every interface language (and dark) as PNGs, then returns.
+bool handleKey(const MSG& m);                       // Tab, Ctrl+Tab and Esc in BaKey's windows: true when handled
 void captureShots(HINSTANCE inst, const std::wstring& dir);
 }}
