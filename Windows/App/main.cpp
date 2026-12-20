@@ -236,7 +236,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     vikey::updater::start(_hwnd);
     vikey::crash::checkAtLaunch();   // after a crash: ask to send the report (on its own thread)
     vikey::site::start(_hwnd);   // per-website memory and password fields, read off the hook thread
-    MSG msg; while (GetMessageW(&msg, nullptr, 0, 0)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    MSG msg; while (GetMessageW(&msg, nullptr, 0, 0)) { if (vikey::ui::handleKey(msg)) continue; TranslateMessage(&msg); DispatchMessageW(&msg); }
     ReleaseMutex(single); CloseHandle(single);
     return 0;
 }

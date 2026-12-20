@@ -264,7 +264,7 @@ static void trackHover(HWND h, UINT m) {
     if (m == WM_MOUSEMOVE && !hovered(h)) { SetPropW(h, L"vkhover", (HANDLE)1); TRACKMOUSEEVENT te = {sizeof(te), TME_LEAVE, h, 0}; TrackMouseEvent(&te); InvalidateRect(h, nullptr, FALSE); }
     else if (m == WM_MOUSELEAVE) { RemovePropW(h, L"vkhover"); InvalidateRect(h, nullptr, FALSE); }
 }
-static void dropProps(HWND h) { for (const wchar_t* p : {L"vkbg", L"vkdown", L"vkmenu", L"vkhover"}) RemovePropW(h, p); }
+static void dropProps(HWND h) { for (const wchar_t* p : {L"vkbg", L"vkdown", L"vkmenu", L"vkhover", L"vkkeys"}) RemovePropW(h, p); }
 
 // Toggle switch (Windows 11): "On"/"Off" then the switch. GWLP_USERDATA = on/off; BN_CLICKED to the parent on change.
 static LRESULT CALLBACK toggleProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -397,7 +397,7 @@ static LRESULT CALLBACK hotkeyProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0; }
     case WM_LBUTTONUP: if (r) { if (r->recording) { r->recording = false; } else { SetFocus(h); r->recording = true; } InvalidateRect(h, nullptr, FALSE); } return 0;
     case WM_KILLFOCUS: if (r) r->recording = false; InvalidateRect(h, nullptr, FALSE); return 0;
-    case WM_GETDLGCODE: return DLGC_WANTALLKEYS;
+    case WM_GETDLGCODE: return r && r->recording ? DLGC_WANTALLKEYS : 0;   // Tab moves on unless it records
     case WM_CHAR: case WM_SYSCHAR: return 0;
     case WM_KEYDOWN: case WM_SYSKEYDOWN: {
         if (!r) return 0;
@@ -481,7 +481,9 @@ static LRESULT CALLBACK minusProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         useDpi(h); Paint p(h, bgOf(h)); Graphics g(p.mem); g.SetSmoothingMode(SmoothingModeAntiAlias);
         bool down = GetPropW(h, L"vkdown") != nullptr; COLORREF c = hovered(h) || down ? RGB(209, 67, 67) : P.secondary;
         float d = std::min(p.rc.right, p.rc.bottom) - SF(4), x = (p.rc.right - d) / 2, y = (p.rc.bottom - d) / 2;
+        bool ring = GetFocus() == h && GetPropW(h, L"vkkeys"); if (ring) c = RGB(209, 67, 67);
         Pen pen(gp(c), SF(1.3f)); g.DrawEllipse(&pen, x, y, d, d); g.DrawLine(&pen, x + d * 0.3f, y + d / 2, x + d * 0.7f, y + d / 2);
+        if (ring) { Pen rp(gp(P.text), SF(1.5f)); g.DrawEllipse(&rp, x - SF(1.5f), y - SF(1.5f), d + SF(3), d + SF(3)); }
         return 0; }
     case WM_LBUTTONDOWN: SetPropW(h, L"vkdown", (HANDLE)1); SetCapture(h); InvalidateRect(h, nullptr, FALSE); return 0;
     case WM_LBUTTONUP: {
@@ -489,6 +491,8 @@ static LRESULT CALLBACK minusProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         RECT rc; GetClientRect(h, &rc); POINT pt = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         if (was && PtInRect(&rc, pt)) notifyParent(h);
         return 0; }
+    case WM_KEYUP: if (w == VK_SPACE || w == VK_RETURN || w == VK_DELETE) { SetPropW(h, L"vkkeys", (HANDLE)1); notifyParent(h); } return 0;   // reached with Tab
+    case WM_SETFOCUS: case WM_KILLFOCUS: InvalidateRect(h, nullptr, FALSE); return 0;
     case WM_ERASEBKGND: return 1;
     case WM_SETCURSOR: SetCursor(LoadCursor(nullptr, IDC_HAND)); return TRUE;
     case WM_NCDESTROY: dropProps(h); break;
@@ -503,8 +507,30 @@ static void registerClasses(HINSTANCE inst) {
                                                          {L"BaKeyNav", navProc}, {L"BaKeyMinus", minusProc}, {L"BaKeyPage", pageProc}};
     for (auto& c : cls) { WNDCLASSW wc = {}; wc.lpfnWndProc = c.proc; wc.hInstance = inst; wc.lpszClassName = c.name; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); RegisterClassW(&wc); }
 }
+/// Every text field: Ctrl+A selects all, Ctrl+Backspace deletes the word before the caret (a plain EDIT beeps or
+/// types a box for them).
+static LRESULT CALLBACK editKeysProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    switch (m) {
+    case WM_CHAR:
+        if (w == 1) { SendMessageW(h, EM_SETSEL, 0, -1); return 0; }   // Ctrl+A
+        if (w == 0x7F) {                                                 // Ctrl+Backspace
+            DWORD a = 0, b = 0; SendMessageW(h, EM_GETSEL, (WPARAM)&a, (LPARAM)&b);
+            if (a == b) {
+                int n = GetWindowTextLengthW(h); std::wstring s(n + 1, 0); GetWindowTextW(h, &s[0], n + 1);
+                DWORD i = std::min(a, (DWORD)n); while (i > 0 && iswspace(s[i - 1])) i--;
+                if (i > 0 && iswalnum(s[i - 1])) { while (i > 0 && iswalnum(s[i - 1])) i--; } else if (i > 0) i--;
+                SendMessageW(h, EM_SETSEL, i, b);
+            }
+            SendMessageW(h, EM_REPLACESEL, TRUE, (LPARAM)L""); core::resetTyping(); return 0;
+        }
+        break;
+    case WM_NCDESTROY: RemoveWindowSubclass(h, editKeysProc, 0); break;
+    }
+    return DefSubclassProc(h, m, w, l);
+}
 static HWND makeChild(HWND parent, const wchar_t* cls, const wchar_t* tx, DWORD style, int x, int y, int w, int h, int id, HFONT fnt = nullptr) {
     HWND c = CreateWindowW(cls, tx, WS_CHILD | WS_VISIBLE | style, x, y, w, h, parent, (HMENU)(INT_PTR)id, nullptr, nullptr);
+    if (c && _wcsicmp(cls, L"EDIT") == 0) SetWindowSubclass(c, editKeysProc, 0, 0);
     if (fnt) SendMessageW(c, WM_SETFONT, (WPARAM)fnt, TRUE); return c;
 }
 static HWND makeRecorder(HWND parent, const wchar_t* pref, bool modsOnly, int value, int x, int y, int w, int h, int id, COLORREF bg) {
@@ -761,7 +787,7 @@ static void buildExcludedRows() {
         if (std::find(list.begin(), list.end(), a.entry) == list.end()) continue;   // removed since the last look
         int i = (int)_exclShown.size(); _exclShown.push_back(a.entry);
         POINT p = addRow(a.name, L"", S(24), S(24), C_EXCL_REMOVE + i, a.icon ? a.icon : LoadIcon(nullptr, IDI_APPLICATION));
-        HWND minus = pageChild(L"BaKeyMinus", L"", 0, p, S(24), S(24), C_EXCL_REMOVE + i);
+        HWND minus = pageChild(L"BaKeyMinus", L"", WS_TABSTOP, p, S(24), S(24), C_EXCL_REMOVE + i);
         _tipTexts.push_back(f("excl.remove", {a.name}) + L"\n" + a.path); addTip(minus, _tipTexts.back().c_str());
     }
     if (_exclShown.empty()) addRow(t("excl.empty"), L"", 0, 0, 0);
@@ -781,10 +807,12 @@ static LRESULT CALLBACK scEditProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR 
     case WM_KEYDOWN:
         if (w == VK_RETURN && id == C_SC_KEY && hasCtl(C_SC_TEXT)) { SetFocus(_ctl[C_SC_TEXT]); return 0; }
         if (w == VK_RETURN && id == C_SC_TEXT) { PostMessageW(_win, WM_COMMAND, MAKEWPARAM(C_SC_ADD, BN_CLICKED), 0); return 0; }
+        if (w == VK_ESCAPE && (id == C_SC_KEY || id == C_SC_TEXT) && hasCtl(C_SC_KEY) && hasCtl(C_SC_TEXT)) {   // Esc: empty the card, back to the abbreviation
+            SetWindowTextW(_ctl[C_SC_KEY], L""); SetWindowTextW(_ctl[C_SC_TEXT], L""); SetFocus(_ctl[C_SC_KEY]); return 0; }
         break;
     case WM_CHAR:
-        if (w == L'\r' || w == L'\n') return 0;
-        if (id == C_SC_KEY && w >= 32 && !((w >= L'a' && w <= L'z') || (w >= L'A' && w <= L'Z') || (w >= L'0' && w <= L'9'))) { MessageBeep(MB_OK); return 0; }
+        if (w == L'\r' || w == L'\n' || w == 27) return 0;
+        if (id == C_SC_KEY && w >= 32 && w != 0x7F && !((w >= L'a' && w <= L'z') || (w >= L'A' && w <= L'Z') || (w >= L'0' && w <= L'9'))) { MessageBeep(MB_OK); return 0; }
         break;
     case WM_NCDESTROY: RemoveWindowSubclass(h, scEditProc, id); break;
     }
@@ -813,7 +841,7 @@ static void buildShortcutRows() {
     section(f(_scShown.empty() ? "sec.sc.list" : "sec.sc.list.edit", {std::to_wstring(_scShown.size())}));
     for (size_t i = 0; i < _scShown.size(); i++) {
         POINT p = addRow(_scShown[i].key, _scShown[i].text, S(24), S(24), C_SC_REMOVE + (int)i);
-        HWND minus = pageChild(L"BaKeyMinus", L"", 0, p, S(24), S(24), C_SC_REMOVE + (int)i);
+        HWND minus = pageChild(L"BaKeyMinus", L"", WS_TABSTOP, p, S(24), S(24), C_SC_REMOVE + (int)i);
         _tipTexts.push_back(f("sc.remove", {_scShown[i].key})); addTip(minus, _tipTexts.back().c_str());
     }
     if (_scShown.empty()) addRow(t("sc.empty"), t("sc.empty.d"), 0, 0, 0);
@@ -849,7 +877,7 @@ static void buildLearnedRows() {
             desc = f("learn.vi", {vi.empty() ? w.letters : vi});
         }
         POINT p = addRow(w.letters, desc, S(24), S(24), C_LEARN_REMOVE + (int)i);
-        HWND minus = pageChild(L"BaKeyMinus", L"", 0, p, S(24), S(24), C_LEARN_REMOVE + (int)i);
+        HWND minus = pageChild(L"BaKeyMinus", L"", WS_TABSTOP, p, S(24), S(24), C_LEARN_REMOVE + (int)i);
         _tipTexts.push_back(f("learn.remove", {w.letters})); addTip(minus, _tipTexts.back().c_str());
     }
     if (_learnShown.empty()) addRow(t("learn.empty"), t("learn.empty.d"), 0, 0, 0);
@@ -908,9 +936,13 @@ static void importClicked() {
     else MessageBoxW(_win, t("import.fail"), i18n::appName(), MB_OK | MB_ICONWARNING);
 }
 
+static void keyboardFocus(HWND c);
 static void buildPage(bool keepScroll) {
     useDpi(_page);
     int keep = keepScroll ? _scroll : 0;
+    // the focus stays on the same control after the rebuild (a toggle, a menu); after a removal, on the next one
+    HWND fo = GetFocus(); bool foInPage = fo && _page && IsChild(_page, fo);
+    int foId = foInPage ? GetDlgCtrlID(fo) : 0; bool foKeys = foInPage && GetPropW(fo, L"vkkeys");
     _scroll = 0;   // the page is laid out unscrolled, then scrolled back
     destroyChildren(_page);
     if (_tooltip) { DestroyWindow(_tooltip); _tooltip = nullptr; }
@@ -992,6 +1024,12 @@ static void buildPage(bool keepScroll) {
     _contentH = _y + S(24);
     refreshEnabled();
     pageScrollTo(keep);
+    HWND now = GetFocus();
+    if (foInPage && !(now && IsChild(_page, now))) {
+        int id = hasCtl(foId) ? foId : foId > C_EXCL_REMOVE && hasCtl(foId - 1) ? foId - 1 : 0;   // the last one removed: the one before
+        if (id && IsWindowEnabled(_ctl[id])) { if (foKeys) keyboardFocus(_ctl[id]); else SetFocus(_ctl[id]); }
+        else if (_nav) SetFocus(_nav);
+    }
     RedrawWindow(_page, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
@@ -1228,6 +1266,47 @@ void showSettings(HINSTANCE inst, bool firstRun) {
     bringToFront(_win);
 }
 
+// ---- keyboard: Tab, Ctrl+Tab, Esc in every window (main.cpp's loop asks before dispatching) ----------------
+/// A control reached with the keyboard: its focus ring shows, a field selects its text, the page scrolls to it.
+static void keyboardFocus(HWND c) {
+    if (!c) return;
+    SetFocus(c);
+    wchar_t cls[32] = {0}; GetClassNameW(c, cls, 32);
+    if (_wcsicmp(cls, L"EDIT") == 0) SendMessageW(c, EM_SETSEL, 0, -1);
+    else if (c == _nav) _navKeys = true;
+    else SetPropW(c, L"vkkeys", (HANDLE)1);
+    InvalidateRect(c, nullptr, FALSE);
+    if (_page && GetParent(c) == _page) {
+        RECT r, pr; GetWindowRect(c, &r); MapWindowPoints(nullptr, _page, (POINT*)&r, 2); GetClientRect(_page, &pr);
+        int margin = S(56);
+        if (r.top < margin) pageScrollTo(_scroll + r.top - margin);
+        else if (r.bottom > pr.bottom - S(24)) pageScrollTo(_scroll + r.bottom - pr.bottom + margin);
+    }
+}
+bool handleKey(const MSG& m) {
+    if (m.message != WM_KEYDOWN) return false;
+    HWND root = m.hwnd ? GetAncestor(m.hwnd, GA_ROOT) : nullptr;
+    if (!root || (root != _win && root != _onbWin && root != _aboutWin && root != _ackWin && root != _logWin)) return false;
+    HWND fo = GetFocus();
+    if (fo && (SendMessageW(fo, WM_GETDLGCODE, m.wParam, (LPARAM)&m) & (DLGC_WANTALLKEYS | DLGC_WANTMESSAGE))) return false;   // a recorder recording
+    bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+    if (root == _win && _nav && ((m.wParam == VK_TAB && ctrl) || (ctrl && (m.wParam == VK_PRIOR || m.wParam == VK_NEXT)))) {   // Ctrl+Tab: the next page
+        bool back = m.wParam == VK_PRIOR || (m.wParam == VK_TAB && shift);
+        int i = ((int)GetWindowLongPtrW(_nav, GWLP_USERDATA) + (back ? NAV_COUNT - 1 : 1)) % NAV_COUNT;
+        SetWindowLongPtrW(_nav, GWLP_USERDATA, i); selectTab(i); keyboardFocus(_nav); InvalidateRect(_nav, nullptr, FALSE);
+        return true;
+    }
+    if (m.wParam == VK_TAB && !ctrl) {
+        if (fo && (SendMessageW(fo, WM_GETDLGCODE, m.wParam, (LPARAM)&m) & DLGC_WANTTAB)) return false;
+        HWND from = fo && IsChild(root, fo) ? fo : nullptr;
+        HWND next = GetNextDlgTabItem(root, from, shift);
+        if (next && next != root) keyboardFocus(next);
+        return true;
+    }
+    if (m.wParam == VK_ESCAPE && !ctrl && (root == _aboutWin || root == _ackWin || root == _logWin)) { PostMessageW(root, WM_CLOSE, 0, 0); return true; }   // the small windows close with Esc
+    return false;
+}
+
 // ---- onboarding (OnboardingView.swift: welcome, practice, shortcut, emoji; no Accessibility on Windows) --------
 enum OnbStep { S_WELCOME, S_PRACTICE, S_HOTKEY, S_ACCENT, S_EMOJI, S_COUNT };
 static int _step = S_WELCOME;
@@ -1318,6 +1397,7 @@ static void buildOnboarding() {
     int nw = std::max(S(130), textWidth(F->bodySemi, next) + S(40));
     HWND nb = makeButton(_onbWin, next, true, x0 + cw - nw, onbFooterY(), nw, S(36), O_NEXT, P.card);
     if (_step == S_EMOJI && emojiOn && emojiKey == 0) EnableWindow(nb, FALSE);
+    HWND fo = GetFocus(); if (IsWindowEnabled(nb) && !(fo && IsChild(_onbWin, fo))) SetFocus(nb);   // Enter or Space goes on
     SetWindowTextW(_onbWin, i18n::appName());
     InvalidateRect(_onbWin, nullptr, TRUE);
 }
