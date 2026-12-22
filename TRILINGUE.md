@@ -72,6 +72,21 @@ Une annulation suivie d'un autre Retour arrière ou d'une lettre ne compte pas :
 
 Code : `Engine/Engine.cpp` (`vAutoSwitchLearned*`, fin du fichier), `Windows/App/LearnedWords.{h,cpp}`, `Core.cpp` (`RememberAutoFix`, `ProcessTypingKey`). Test : `Tools/autoswitch/driver/learned_test.cpp` (dans `check.sh`). Mac, Linux et mobiles : le moteur sait respecter la liste, mais n'apprennent pas encore.
 
+## Mémoire par application, par site et par conversation (Windows)
+
+BaKey retient le dernier mode utilisé (VI ou EN/FR) dans chaque application, sur chaque site et avec chaque personne, et le remet au retour. Une conversation jamais vue garde le mode en cours.
+
+Comment la conversation ouverte est reconnue (`Windows/App/Conversation.{h,cpp}`, lecture dans `Site.cpp`) :
+
+| Où | Ce qui est lu |
+|---|---|
+| Telegram, Discord, Slack, Teams | le titre de la fenêtre, sans le nombre de messages non lus |
+| WhatsApp, web.whatsapp.com | l'en-tête de la conversation (UI Automation : premier texte de l'élément `main`) ; à défaut, le nom du champ de saisie |
+| Messenger, Facebook, Instagram, Discord, Slack, Telegram, LinkedIn, X dans le navigateur | l'adresse de l'onglet |
+| Messenger, Zalo, Signal, Viber, LINE (applications), chat.zalo.me | le nom du champ de saisie. Si l'application donne le même à toutes les conversations, la mémoire vaut pour toute l'application |
+
+Une seule empreinte du nom est enregistrée (`HKCU\Software\BaKey`, `smartSwitchKey`), jamais le nom. Le menu de l'icône affiche « Conversation : … » quand BaKey en reconnaît une. Réglages › Saisie automatique : « Mémoriser par conversation » (`SmartSwitchPerChat`). Test : `Windows/Tests/conversation_test.cpp` (dans `check.ps1`). La lecture dans les vraies applications n'est pas testée automatiquement.
+
 ## À faire
 
 - Paires de mots françaises (comme `BigramData.h` pour l'anglais) pour trancher `mais`/`mái` et `chef`/`chè` par le

@@ -13,7 +13,7 @@ enum Kind { INT, STR };
 struct Key { const wchar_t* name; Kind kind; };
 static const Key KEYS[] = {
     {L"SwitchKeyStatus", INT}, {L"AutoSwitchByTyping", INT}, {L"PauseAutoAfterManual", INT}, {L"UseSmartSwitchKey", INT},
-    {L"SmartSwitchPerSite", INT}, {L"French", INT}, {L"TelexStyle", INT}, {L"ModernOrthography", INT}, {L"Spelling", INT},
+    {L"SmartSwitchPerSite", INT}, {L"SmartSwitchPerChat", INT}, {L"French", INT}, {L"TelexStyle", INT}, {L"ModernOrthography", INT}, {L"Spelling", INT},
     {L"RestoreIfInvalidWord", INT}, {L"Teencode", INT}, {L"AccentHold", INT}, {L"AccentHoldMs", INT}, {L"TextShortcutsOn", INT},
     {L"EmojiPicker", INT}, {L"EmojiHotkey", INT}, {L"EmojiSkinTone", INT}, {L"UILanguage", INT}, {L"AutoUpdate", INT},
     {L"LearnWords", INT}, {L"ExcludedApps", STR}, {L"AutoSwitchPerApp", STR}, {L"LearnedWords", STR},

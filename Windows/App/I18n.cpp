@@ -17,6 +17,7 @@ static const Row ROWS[] = {
     {"tray.autoswitch", {L"Tự chuyển ngôn ngữ", L"Auto-switch languages", L"Bascule automatique"}},
     {"tray.excluded", {L"{0}: đã loại trừ", L"{0}: excluded", L"{0} : exclue"}},
     {"tray.autoswitch_in", {L"Tự chuyển ở {0}", L"Auto-switch in {0}", L"Bascule auto dans {0}"}},
+    {"tray.chat", {L"Cuộc trò chuyện: {0}", L"Conversation: {0}", L"Conversation : {0}"}},
     {"tray.open", {L"Mở BaKey…", L"Open BaKey…", L"Ouvrir BaKey…"}},
     {"tray.guide", {L"Hướng dẫn…", L"Getting started…", L"Guide de démarrage…"}},
     {"tray.feedback", {L"Gửi góp ý…", L"Send feedback…", L"Envoyer un avis…"}},
@@ -161,6 +162,10 @@ static const Row ROWS[] = {
     {"site.d", {L"Trong Chrome, Edge, Brave, Vivaldi, Opera, Firefox: nhớ ngôn ngữ cho từng trang. Chỉ đọc địa chỉ tab đang mở, ngay trên máy bạn.",
                 L"In Chrome, Edge, Brave, Vivaldi, Opera and Firefox: remembers the language of each website. Only the open tab's address is read, on your computer.",
                 L"Dans Chrome, Edge, Brave, Vivaldi, Opera et Firefox : retient la langue de chaque site. Seule l'adresse de l'onglet ouvert est lue, sur votre ordinateur."}},
+    {"chat", {L"Nhớ theo cuộc trò chuyện", L"Remember per conversation", L"Mémoriser par conversation"}},
+    {"chat.d", {L"Trong WhatsApp, Telegram, Messenger, Discord, Slack, Teams…: nhớ ngôn ngữ bạn dùng với từng người. Tên của họ không được lưu lại.",
+                L"In WhatsApp, Telegram, Messenger, Discord, Slack, Teams…: remembers the language you use with each person. Their names are not stored.",
+                L"Dans WhatsApp, Telegram, Messenger, Discord, Slack, Teams… : retient la langue utilisée avec chaque personne. Leur nom n'est pas enregistré."}},
 
     // ---- Vietnamese typing ----
     {"style", {L"Kiểu gõ", L"Input style", L"Méthode de saisie"}},

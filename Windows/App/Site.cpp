@@ -5,6 +5,7 @@
 #include <uiautomation.h>
 #include "Site.h"
 #include "Prefs.h"
+#include "Conversation.h"
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -54,22 +55,21 @@ static std::wstring frontExe(HWND w) {
     return name;
 }
 
-/// Reads the address bar of the foreground browser; empty when not a browser or no URL.
-static std::wstring currentHost(IUIAutomation* uia, HWND w) {
-    if (!isBrowser(frontExe(w))) return L"";
+/// Reads the address bar of a browser window; empty when there is no URL.
+static std::wstring currentUrl(IUIAutomation* uia, HWND w) {
     IUIAutomationElement* root = nullptr; if (FAILED(uia->ElementFromHandle(w, &root)) || !root) return L"";
-    std::wstring host;
+    std::wstring url;
     VARIANT vt; vt.vt = VT_I4; vt.lVal = UIA_EditControlTypeId;
     IUIAutomationCondition* cond = nullptr;
     if (SUCCEEDED(uia->CreatePropertyCondition(UIA_ControlTypePropertyId, vt, &cond)) && cond) {
         IUIAutomationElementArray* arr = nullptr;
         if (SUCCEEDED(root->FindAll(TreeScope_Descendants, cond, &arr)) && arr) {
             int n = 0; arr->get_Length(&n);
-            for (int i = 0; i < n && n < 200 && host.empty(); i++) {
+            for (int i = 0; i < n && n < 200 && url.empty(); i++) {
                 IUIAutomationElement* el = nullptr; if (FAILED(arr->GetElement(i, &el)) || !el) continue;
                 IUIAutomationValuePattern* vp = nullptr;
                 if (SUCCEEDED(el->GetCurrentPatternAs(UIA_ValuePatternId, IID_IUIAutomationValuePattern, (void**)&vp)) && vp) {
-                    BSTR b = nullptr; if (SUCCEEDED(vp->get_CurrentValue(&b)) && b) { std::wstring v(b, SysStringLen(b)); SysFreeString(b); if (looksLikeUrl(v)) host = hostOf(v); }
+                    BSTR b = nullptr; if (SUCCEEDED(vp->get_CurrentValue(&b)) && b) { std::wstring v(b, SysStringLen(b)); SysFreeString(b); if (looksLikeUrl(v)) url = v; }
                     vp->Release();
                 }
                 el->Release();
@@ -79,7 +79,82 @@ static std::wstring currentHost(IUIAutomation* uia, HWND w) {
         cond->Release();
     }
     root->Release();
-    return host;
+    return url;
+}
+
+// ---- Which chat is open (Conversation.h) ----
+static std::wstring nameOf(IUIAutomationElement* el) {
+    BSTR b = nullptr; std::wstring s;
+    if (SUCCEEDED(el->get_CurrentName(&b)) && b) { s.assign(b, SysStringLen(b)); SysFreeString(b); }
+    return conversation::clean(s);
+}
+/// The first text below `el`, in reading order, that is not an icon's name; `budget` caps the elements visited, each
+/// one a call into the app.
+static std::wstring firstText(IUIAutomationTreeWalker* walker, IUIAutomationElement* el, int& budget) {
+    std::wstring found; IUIAutomationElement* child = nullptr;
+    walker->GetFirstChildElement(el, &child);
+    while (child && found.empty() && budget-- > 0) {
+        CONTROLTYPEID type = 0; child->get_CurrentControlType(&type);
+        if (type == UIA_TextControlTypeId) { std::wstring n = nameOf(child); if (!n.empty() && !conversation::looksLikeIcon(n)) found = n; }
+        if (found.empty()) found = firstText(walker, child, budget);
+        IUIAutomationElement* next = nullptr;
+        if (found.empty()) walker->GetNextSiblingElement(child, &next);
+        child->Release(); child = next;
+    }
+    if (child) child->Release();
+    return found;
+}
+/// WhatsApp (the app and web.whatsapp.com): the pane of the open chat has the id "main" and starts with its header,
+/// where the first text is the contact's or the group's name.
+static std::wstring whatsAppChat(IUIAutomation* uia, HWND w) {
+    std::wstring chat; IUIAutomationElement *root = nullptr, *pane = nullptr;
+    if (FAILED(uia->ElementFromHandle(w, &root)) || !root) return chat;
+    VARIANT vt; vt.vt = VT_BSTR; vt.bstrVal = SysAllocString(L"main");
+    IUIAutomationCondition* cond = nullptr;
+    if (SUCCEEDED(uia->CreatePropertyCondition(UIA_AutomationIdPropertyId, vt, &cond)) && cond) { root->FindFirst(TreeScope_Descendants, cond, &pane); cond->Release(); }
+    VariantClear(&vt);
+    if (pane) {
+        IUIAutomationTreeWalker* walker = nullptr; int budget = 60;
+        if (SUCCEEDED(uia->get_ControlViewWalker(&walker)) && walker) { chat = firstText(walker, pane, budget); walker->Release(); }
+        pane->Release();
+    }
+    root->Release();
+    return chat;
+}
+/// The name of the text field with the focus ("Message to Alice"); empty when it has none.
+static std::wstring focusedFieldName(IUIAutomation* uia) {
+    IUIAutomationElement* el = nullptr; std::wstring name;
+    if (FAILED(uia->GetFocusedElement(&el)) || !el) return name;
+    CONTROLTYPEID type = 0; BOOL pw = FALSE; el->get_CurrentControlType(&type); el->get_CurrentIsPassword(&pw);
+    if (type == UIA_EditControlTypeId && !pw) name = nameOf(el);
+    el->Release();
+    return name;
+}
+static std::wstring titleOf(HWND w) { wchar_t t[512] = {0}; GetWindowTextW(w, t, 512); return t; }
+
+/// The site and the chat in a window. False: the chat could not be told this time, so what is known of it stands.
+static bool readPlace(IUIAutomation* uia, HWND w, Place& out) {
+    out = {}; out.window = w;
+    bool perSite = prefs::getInt(L"SmartSwitchPerSite", 1) != 0, perChat = prefs::getInt(L"SmartSwitchPerChat", 1) != 0;
+    std::wstring exe = frontExe(w);
+    conversation::Source source = conversation::sourceOfApp(exe);
+    if (isBrowser(exe) && (perSite || perChat)) {
+        std::wstring url = currentUrl(uia, w), host = url.empty() ? L"" : hostOf(url);
+        if (perSite) out.host = host;
+        source = conversation::sourceOfHost(host);
+        if (perChat && source == conversation::NONE) {
+            std::wstring id = conversation::chatFromUrl(host, url);
+            if (!id.empty()) { out.chat = host + L"/" + id; out.chatName = host; }
+            return true;
+        }
+    }
+    if (!perChat || source == conversation::NONE) return true;
+    std::wstring name;
+    if (source == conversation::TITLE) name = conversation::chatFromTitle(titleOf(w));
+    if (source == conversation::WHATSAPP) name = whatsAppChat(uia, w);
+    if (source == conversation::FIELD || (source == conversation::WHATSAPP && name.empty())) name = focusedFieldName(uia);
+    out.chat = out.chatName = name;
+    return !name.empty() || source == conversation::TITLE;
 }
 
 /// Vikey's own windows are in front: UI Automation calls into them wait on the main thread (the main window took ~30 s
@@ -143,6 +218,7 @@ void pollPassword(HWND hwnd, LONG idObject, LONG idChild) {
     bool same = key == _lastFocus;
     _lastFocus = key;
     { std::lock_guard<std::mutex> g(_focusMutex); _eventKey = key; }
+    if (!same) lookSoon();   // another field: maybe another chat
     unsigned long long v = _focus.load();
     // the element already read by UI Automation and found plain (editors and web pages fire focus events while you type):
     // keep converting the keys and re-check quietly; a password answer still lands, as the generation is the same
@@ -196,31 +272,42 @@ static void runPassword() {
     }
 }
 
-// The site thread hands the host over here, with the window it was read from; WM_SITE carries no pointer the main
-// thread would have to trust.
-static std::mutex _hostMutex;
-static std::wstring _host;
-static HWND _hostWindow = nullptr;
-std::wstring lastHost(HWND* window) { std::lock_guard<std::mutex> g(_hostMutex); *window = _hostWindow; return _host; }
+// The site thread hands the site and the chat over here, with the window they were read from; WM_SITE carries no
+// pointer the main thread would have to trust.
+static std::mutex _placeMutex;
+static Place _place;
+Place lastPlace() { std::lock_guard<std::mutex> g(_placeMutex); return _place; }
+static HANDLE _look = nullptr;   // lookSoon(): read now instead of at the next second
+void lookSoon() { if (_look) SetEvent(_look); }
 
-/// The site thread: reads the active tab's host every second (the tab can change without any event we see) and
-/// tells the owner window with WM_SITE.
+/// The site thread: reads the active tab's site and the open chat every second (they can change without any event we
+/// see), sooner after a click or a focus change, and tells the owner window with WM_SITE.
 static void runSite(HWND owner) {
     IUIAutomation* uia = nullptr;
+    int soon = 0, misses = 0; HWND missed = nullptr;
     for (;;) {
-        waitPumping(nullptr, 1000);
+        // after a click the app still has to show the chat or the page: a first look at once, two more shortly after
+        if (waitPumping(_look, soon > 0 ? 350 : 1000)) { waitPumping(nullptr, 120); soon = 2; }
+        else if (soon > 0) soon--;
         if (!uia && !(uia = createUia())) continue;
         HWND w = GetForegroundWindow();
         if (ownWindowInFront(w)) continue;
-        std::wstring host = prefs::getInt(L"SmartSwitchPerSite", 1) ? currentHost(uia, w) : L"";
-        { std::lock_guard<std::mutex> g(_hostMutex); _host = host; _hostWindow = w; }
-        PostMessageW(owner, WM_SITE, 0, 0);   // the main thread's onSiteChanged skips an unchanged host
+        Place p;
+        if (readPlace(uia, w, p)) misses = 0;
+        else {   // the app may still be drawing the chat: only a chat missing for a while is closed
+            if (missed != w) { missed = w; misses = 0; }
+            // told by the field with the focus: a click on a message or a button takes the focus, not the chat
+            if (++misses < 4 || conversation::sourceOfApp(frontExe(w)) == conversation::FIELD || conversation::sourceOfHost(p.host) == conversation::FIELD) continue;
+        }
+        { std::lock_guard<std::mutex> g(_placeMutex); _place = p; }
+        PostMessageW(owner, WM_SITE, 0, 0);   // the main thread's onPlaceChanged skips an unchanged place
     }
 }
 
 void start(HWND owner) {
     if (_wake) return;
     _wake = CreateEventW(nullptr, FALSE, TRUE, nullptr);   // signaled: the first password check runs right away
+    _look = CreateEventW(nullptr, FALSE, TRUE, nullptr);
     std::thread(runPassword).detach();
     std::thread(runSite, owner).detach();
 }
