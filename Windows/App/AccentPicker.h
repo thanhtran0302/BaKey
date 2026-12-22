@@ -1,5 +1,5 @@
 // BaKey: press and hold a letter to pick an accent, like macOS. Holding a letter shows a small row of its accented
-// forms (French, other Latin languages, Vietnamese) near the text cursor; 1-9, arrows + Enter or a click pick one.
+// forms (macOS's, in its order, then Vietnamese ones) near the text cursor; 1-9 and 0, arrows + Enter or a click pick one.
 // The picker never takes the focus: Core.cpp's keyboard hook routes the keys to it while it is open.
 #pragma once
 #include <windows.h>
@@ -9,7 +9,8 @@ namespace vikey { namespace accent {
 
 /// The accented forms of a letter, in the picker's order ("" when the letter has none). Uppercase for an uppercase letter.
 std::wstring candidates(wchar_t letter);
-/// Shows the picker for these candidates next to the text cursor of the app in front.
+/// Shows the picker for these candidates next to the text cursor of the app in front (at once, or within 250 ms when the
+/// app has to be asked where its cursor is).
 void show(HINSTANCE inst, const std::wstring& candidates);
 void hide();
 bool isOpen();
