@@ -563,7 +563,7 @@ static int popupChoice(HWND owner, HWND button, const std::vector<std::wstring>&
 // taller than the window (a long list of excluded apps, a small screen). Reopens on the last page ("MainWindowTab").
 enum { C_SEG = 200, C_HOTKEY, C_BEEP, C_AUTO, C_PAUSE, C_SMART, C_SITE, C_MARK, C_SPELL, C_RESTORE, C_LOGIN, C_UPDATE, C_LOGKEYS, C_EMOJI, C_EMOJIKEY, C_FEEDBACK, C_STYLE,
        C_TEEN, C_NAV, C_EXCL_ADD, C_EXCL_DEFAULTS, C_FRENCH, C_ACCENT, C_ACCENTMS, C_ACCTRY, C_UILANG, C_GUIDE, C_ABOUT, C_SC_ON, C_SC_KEY, C_SC_TEXT, C_SC_ADD, C_SC_TRY,
-       C_SYNC, C_EXPORT, C_IMPORT, C_LEARN, C_LEARN_CLEAR, C_FRACC,
+       C_SYNC, C_EXPORT, C_IMPORT, C_LEARN, C_LEARN_CLEAR, C_FRACC, C_CHAT,
        L_REFRESH = 300, L_OPEN, L_CLEAR, O_BACK = 500, O_NEXT, O_REC, O_BEEP, O_EMOJI, O_EMOJIKEY, O_ACCTRY, O_EDIT = 520, C_EXCL_REMOVE = 600, C_SC_REMOVE = 2000, C_LEARN_REMOVE = 4000 };
 static const UINT WM_REBUILD = WM_APP + 20;
 static const UINT WM_UILANG_TRAY = WM_APP + 8;   // to the tray window: the interface language changed (main.cpp)
@@ -645,6 +645,7 @@ static bool hasCtl(int id) { auto it = _ctl.find(id); return it != _ctl.end() &&
 static void refreshEnabled() {
     if (hasCtl(C_AUTO) && hasCtl(C_PAUSE)) EnableWindow(_ctl[C_PAUSE], toggleOn(_ctl[C_AUTO]));
     if (hasCtl(C_SMART) && hasCtl(C_SITE)) EnableWindow(_ctl[C_SITE], toggleOn(_ctl[C_SMART]));
+    if (hasCtl(C_SMART) && hasCtl(C_CHAT)) EnableWindow(_ctl[C_CHAT], toggleOn(_ctl[C_SMART]));
     if (hasCtl(C_ACCENT) && hasCtl(C_ACCENTMS)) EnableWindow(_ctl[C_ACCENTMS], toggleOn(_ctl[C_ACCENT]));
     if (hasCtl(C_FRACC)) EnableWindow(_ctl[C_FRACC], frenchOn());   // French words are told apart only with French on
     if (hasCtl(C_SPELL) && hasCtl(C_RESTORE)) EnableWindow(_ctl[C_RESTORE], toggleOn(_ctl[C_SPELL]));
@@ -962,6 +963,7 @@ static void buildPage(bool keepScroll) {
         section(t("sec.memory"));
         toggleRow(t("smart"), t("smart.d"), C_SMART, prefs::getInt(L"UseSmartSwitchKey", 1) != 0);
         toggleRow(t("site"), t("site.d"), C_SITE, prefs::getInt(L"SmartSwitchPerSite", 1) != 0);
+        toggleRow(t("chat"), t("chat.d"), C_CHAT, prefs::getInt(L"SmartSwitchPerChat", 1) != 0);
         buildLearnedRows();
         break;
     case T_VIET:
@@ -1180,6 +1182,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case C_PAUSE: flag(L"PauseAutoAfterManual"); break;
         case C_SMART: flag(L"UseSmartSwitchKey"); break;
         case C_SITE: flag(L"SmartSwitchPerSite"); break;
+        case C_CHAT: flag(L"SmartSwitchPerChat"); break;
         case C_ACCENT: flag(L"AccentHold"); break;
         case C_FRACC: flag(L"FrenchAccents"); break;
         case C_SC_ON: flag(L"TextShortcutsOn"); break;

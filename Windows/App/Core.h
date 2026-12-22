@@ -16,7 +16,9 @@ void setLanguageByUser(int lang);   // from the tray menu / settings window
 void setLanguageQuiet(int lang);    // tests: set the language without the 5 s pause or a log entry
 void reloadSettings();              // after a setting changed in the registry
 void onForegroundChanged();         // called by the foreground WinEvent hook
-void onSiteChanged(const std::wstring& host);   // per-site memory (Phase 3)
+/// Per-site and per-chat memory: the tab's site and the open chat of the window in front (Site.h).
+void onPlaceChanged(const std::wstring& host, const std::wstring& chat, const std::wstring& chatName);
+std::wstring frontChatName();       // the chat whose language is remembered, or empty (the tray menu)
 std::wstring frontAppName();
 
 // The app in front, for the tray menu (MenuBarContent.swift): excluded apps (ExcludedApps.h) and auto switch per app.

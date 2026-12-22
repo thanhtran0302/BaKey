@@ -108,6 +108,11 @@ static void showMenu() {
     std::wstring app; for (wchar_t c : core::frontAppDisplayName()) { app += c; if (c == L'&') app += L'&'; }   // && shows one &
     if (core::frontAppExcluded()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, f("tray.excluded", {app}).c_str());
     else AppendMenuW(m, MF_STRING | (core::autoSwitchForFrontApp() ? MF_CHECKED : 0), ID_AUTOSWITCH_APP, f("tray.autoswitch_in", {app}).c_str());
+    // the chat whose language is being remembered: shows whether BaKey tells this app's chats apart
+    if (!core::frontAppExcluded() && !core::frontChatName().empty()) {
+        std::wstring chat; for (wchar_t c : core::frontChatName().substr(0, 60)) { chat += c; if (c == L'&') chat += L'&'; }
+        AppendMenuW(m, MF_STRING | MF_GRAYED, 0, f("tray.chat", {chat}).c_str());
+    }
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | MF_DEFAULT, ID_SETTINGS, t("tray.open"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -156,7 +161,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_VIKEY_UILANG: updateTray(core::language()); return 0;
     case WM_VIKEY_EMOJI: if (emoji::isOpen() || !core::excludedAppInFront()) emoji::toggle(); return 0;   // an excluded app came to the front meanwhile: no picker there
     case WM_TIMER: if (wp == TIMER_FLUSH) core::flushTypingLog(); else if (wp == TIMER_SYNC) sync::tick(); return 0;
-    case site::WM_SITE: { HWND w; std::wstring host = site::lastHost(&w); if (w == GetForegroundWindow()) core::onSiteChanged(host); return 0; }
+    case site::WM_SITE: { site::Place p = site::lastPlace(); if (p.window == GetForegroundWindow()) core::onPlaceChanged(p.host, p.chat, p.chatName); return 0; }
     case WM_SETTINGCHANGE: {
         if (!lp || wcscmp((LPCWSTR)lp, L"ImmersiveColorSet") != 0) return 0;   // a theme change: every other setting broadcast is ignored
         bool dark = darkTaskbar(); DestroyIcon(_iconV); DestroyIcon(_iconE); _iconV = trayIcon(true, dark); _iconE = trayIcon(false, dark); updateTray(core::language()); return 0; }

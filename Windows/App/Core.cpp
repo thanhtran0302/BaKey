@@ -1,5 +1,6 @@
 #include "Core.h"
 #include "Site.h"
+#include "Conversation.h"
 #include "KeyMap.h"
 #include "AccentPicker.h"
 #include "Prefs.h"
@@ -306,9 +307,18 @@ static void queryFrontMostApp() {
     readDisplayName(full);
 }
 
+// The chat open in the messaging app in front (Conversation.h). Only its fingerprint is stored, never the name.
+static std::wstring _chat, _chatName;
+std::wstring frontChatName() { return vUseSmartSwitchKey ? _chatName : L""; }
+// The place last seen in each window: coming back to it restores its language at once, not when UI Automation has read
+// the site or the chat again.
+struct SeenPlace { std::wstring app, host, chat, chatName; };
+static std::map<HWND, SeenPlace> _seen;
+
 static std::string SmartSwitchContextKey() {
     std::wstring k = _frontApp; if (!_siteHost.empty()) k += L"|" + _siteHost;
-    return utf8(k);
+    std::string s = utf8(k); if (!_chat.empty()) s += "|~" + conversation::fingerprint(_chat);
+    return s;
 }
 // Saved right after the current key is handled, not inside the keyboard hook: the whole per-app and per-site table is
 // written to the registry, and an auto switch mid-typing would otherwise pay for it on the key (Mac: c334724).
@@ -342,7 +352,10 @@ void onForegroundChanged() {
     // the tray icon brings the taskbar to the front: no context change (the tray menu's switch is for the site in front)
     if (keepsContext(GetForegroundWindow())) return;
     queryFrontMostApp();
-    _siteHost.clear();
+    _siteHost.clear(); _chat.clear(); _chatName.clear();
+    auto seen = _seen.find(GetForegroundWindow());
+    if (seen != _seen.end() && seen->second.app == _frontApp) { _siteHost = seen->second.host; _chat = seen->second.chat; _chatName = seen->second.chatName; }
+    site::lookSoon();
     ResetEnglishWord(true); _autoFixUndo.active = false;
     TLEndWord("app"); _tlApp = _frontApp; ScReset(true);
     // is it excluded now, and which auto switch setting applies (it can differ per app)
@@ -353,9 +366,12 @@ void onForegroundChanged() {
     if (vUseSmartSwitchKey && !_frontExcluded) ApplySmartSwitch();   // no language memory inside an excluded app
     startNewSession();
 }
-void onSiteChanged(const std::wstring& host) {
-    if (host == _siteHost || keepsContext(GetForegroundWindow())) return;   // the taskbar has no site: keep the browser's
-    _siteHost = host;
+void onPlaceChanged(const std::wstring& host, const std::wstring& chat, const std::wstring& chatName) {
+    HWND w = GetForegroundWindow();
+    if ((host == _siteHost && chat == _chat) || keepsContext(w)) return;   // the taskbar has no site: keep the browser's
+    _siteHost = host; _chat = chat; _chatName = chatName;
+    if (_seen.size() >= 64 && !_seen.count(w)) for (auto it = _seen.begin(); it != _seen.end();) { if (IsWindow(it->first)) ++it; else it = _seen.erase(it); }
+    _seen[w] = {_frontApp, host, chat, chatName};
     ResetEnglishWord(true); _autoFixUndo.active = false;
     if (vUseSmartSwitchKey && !_frontExcluded) ApplySmartSwitch();
     startNewSession();
@@ -1150,6 +1166,7 @@ static LRESULT CALLBACK mouseHook(int nCode, WPARAM wParam, LPARAM lParam) {
         _hotkeyVk = 0; _emojiVk = 0;   // a missed key-up (focus change, lock screen) must not swallow the next Alt+Z
         if (excludedAppInFront()) return CallNextHookEx(_mouseHook, nCode, wParam, lParam);   // an excluded app: Vikey stays out
         _autoFixUndo.active = false; LearnDrop(); TLNoteClick(); ScReset(true); FaReset();
+        site::lookSoon();   // a click on another chat or tab
         if (vLanguage == 0) ResetEnglishWord(true);
         else vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
     }
