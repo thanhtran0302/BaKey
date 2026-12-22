@@ -810,7 +810,7 @@ static int HandleDeadKey(DWORD vk) {
 
 // ---- BaKey: press and hold a letter for its accents (like macOS) ----------------------------------------------
 // The letter is typed as usual on its key down. Held for AccentHoldMs, a picker of its accented forms opens above the
-// text cursor and the key no longer repeats (macOS doesn't either). 1-9, ← → + Enter or a click replace the letter
+// text cursor and the key no longer repeats (macOS doesn't either). 1-9 (0: the tenth), ← → + Enter or a click replace the letter
 // with the form picked; Esc closes; any other key closes it and types as usual.
 static DWORD _holdVk = 0; static bool _holdUp = false; static wchar_t _holdLetter = 0; static UINT_PTR _holdTimer = 0; static HINSTANCE _hookInst = nullptr;
 static bool IsVietnameseForm(wchar_t c) {
@@ -865,6 +865,7 @@ static int HandleAccentKey(DWORD vk) {
         if (vk == _holdVk && !_holdUp) return 1;                                // the letter still held: no repeat
         if (!mods && vk >= '1' && vk <= '9' && !(_flag & F_SHIFT)) { int i = (int)(vk - '1'); if (i < n) { PickAccent(i); return 1; } }
         if (!mods && vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9) { int i = (int)(vk - VK_NUMPAD1); if (i < n) { PickAccent(i); return 1; } }
+        if (!mods && n > 9 && (vk == VK_NUMPAD0 || (vk == '0' && !(_flag & F_SHIFT)))) { PickAccent(9); return 1; }   // the tenth
         if (vk == VK_RIGHT || vk == VK_TAB) { accent::select(accent::selected() < 0 ? 0 : (accent::selected() + 1) % n); return 1; }
         if (vk == VK_LEFT) { accent::select(accent::selected() <= 0 ? n - 1 : accent::selected() - 1); return 1; }
         if (vk == VK_RETURN && accent::selected() >= 0) { PickAccent(accent::selected()); return 1; }
