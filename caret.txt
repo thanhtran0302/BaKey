@@ -1,0 +1,3 @@
+page says caret at x 416, y 628-649; found x 415, y 628-649 (accessible, 0 ms)
+picker: x 387-795, y 550-620
+caret: ok
