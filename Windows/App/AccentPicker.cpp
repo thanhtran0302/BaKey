@@ -3,35 +3,41 @@
 #include <dwmapi.h>
 #include <d2d1.h>
 #include <dwrite.h>
-#include <oleacc.h>
 #include <cwctype>
 #include <algorithm>
+#include <mutex>
+#include <thread>
+#include "Caret.h"
 
 namespace vikey { namespace accent {
 
-// French first (é è ê à ç…), then other Latin-alphabet languages, then Vietnamese letters Telex also makes (ă ơ ư đ).
+// The order of macOS 26 (its press-and-hold menu, ABC / US keyboard), so the numbers are the ones of a Mac: e then 2 is é.
+// Sources: accent-pad.com/how-to-type-accents-on-mac (the e menu, captured on 26.6.2) and accentletters.wiki (every letter).
+// Then, last, the Vietnamese letters macOS doesn't offer there but Telex makes (ă ơ ư đ).
 static const struct { wchar_t base; const wchar_t* forms; } kForms[] = {
-    {L'a', L"\u00e0\u00e2\u00e6\u00e1\u00e4\u00e3\u00e5\u0103"},   // à â æ á ä ã å ă
-    {L'e', L"\u00e9\u00e8\u00ea\u00eb\u0113\u0117\u0119"},         // é è ê ë ē ė ę
-    {L'i', L"\u00ee\u00ef\u00ed\u00ec\u012b"},                     // î ï í ì ī
-    {L'o', L"\u00f4\u0153\u00f6\u00f2\u00f3\u00f5\u00f8\u01a1"},   // ô œ ö ò ó õ ø ơ
-    {L'u', L"\u00f9\u00fb\u00fc\u00fa\u016b\u01b0"},               // ù û ü ú ū ư
-    {L'c', L"\u00e7\u0107\u010d"},                                 // ç ć č
-    {L'n', L"\u00f1\u0144"},                                       // ñ ń
-    {L'y', L"\u00ff\u00fd"},                                       // ÿ ý
-    {L's', L"\u00df\u015b\u0161"},                                 // ß ś š
-    {L'z', L"\u017e\u017a\u017c"},                                 // ž ź ż
-    {L'l', L"\u0142"},                                             // ł
-    {L'd', L"\u0111"},                                             // đ
+    {L'a', L"\u00e0\u00e1\u00e2\u00e4\u01ce\u00e6\u00e3\u00e5\u0101\u0103"},      // à á â ä ǎ æ ã å ā + ă
+    {L'e', L"\u00e8\u00e9\u00ea\u00eb\u011b\u1ebd\u0113\u0117\u0119"},            // è é ê ë ě ẽ ē ė ę
+    {L'i', L"\u00ec\u00ed\u00ee\u00ef\u01d0\u0129\u012b\u0131\u012f"},            // ì í î ï ǐ ĩ ī ı į
+    {L'o', L"\u00f2\u00f3\u00f4\u00f6\u01d2\u0153\u00f8\u00f5\u014d\u01a1"},      // ò ó ô ö ǒ œ ø õ ō + ơ
+    {L'u', L"\u00f9\u00fa\u00fb\u00fc\u01d4\u0169\u016b\u0171\u016f\u01b0"},      // ù ú û ü ǔ ũ ū ű ů + ư
+    {L'c', L"\u00e7\u0107\u010d\u010b"},                                          // ç ć č ċ
+    {L'n', L"\u00f1\u0144\u0146\u0148"},                                          // ñ ń ņ ň
+    {L'y', L"\u00fd\u0177\u00ff"},                                                // ý ŷ ÿ
+    {L's', L"\u00df\u015f\u0219\u015b\u0161"},                                    // ß ş ș ś š
+    {L'z', L"\u017a\u017e\u017c"},                                                // ź ž ż
+    {L'l', L"\u0142\u013c\u013e"},                                                // ł ļ ľ
+    {L'd', L"\u010f\u00f0\u0111"},                                                // ď ð + đ
 };
 
 std::wstring candidates(wchar_t letter) {
     bool upper = iswupper(letter) != 0; wchar_t low = (wchar_t)towlower(letter);
     for (auto& f : kForms) if (f.base == low) {
-        std::wstring s = f.forms;
-        if (upper) for (auto& c : s) {
-            if (c == 0x00DF) continue;                 // ß has no single capital in common use
-            c = c == 0x0153 ? 0x0152 : c == 0x00FF ? 0x0178 : (wchar_t)towupper(c);   // Œ, Ÿ
+        if (!upper) return f.forms;
+        std::wstring s;
+        for (const wchar_t* c = f.forms; *c; c++) {
+            if (*c == 0x0131) continue;                                       // dotless i: its capital is the I already typed
+            wchar_t u = *c; if (u != 0x00DF) CharUpperBuffW(&u, 1);           // ß has no single capital in common use
+            s += u;
         }
         return s;
     }
@@ -46,7 +52,9 @@ static ID2D1Factory* _d2d = nullptr; static IDWriteFactory* _dw = nullptr; stati
 static IDWriteTextFormat *_fLetter = nullptr, *_fNum = nullptr;
 static int _fade = 0; static int _slideY = 0, _finalY = 0, _finalX = 0;
 static const float CELL_W = 44, CELL_H = 58, PAD = 6, RADIUS = 9;
-static const UINT_PTR TIMER_FADE = 1;
+static const UINT_PTR TIMER_FADE = 1, TIMER_CARET = 2;
+static const UINT WM_CARET = WM_APP + 1; static const UINT CARET_WAIT_MS = 250;
+static void caretAnswered(unsigned request); static void caretTimedOut();
 static float SF(float v) { return v * _dpi / 96.0f; }
 static int S(float v) { return (int)(SF(v) + 0.5f); }
 
@@ -98,13 +106,13 @@ static void paint(HWND h) {
         if (on || hov) { b->SetColor(on ? brand : hover); _rt->FillRoundedRectangle(D2D1::RoundedRect(cell, SF(RADIUS - 2), SF(RADIUS - 2)), b); }
         b->SetColor(on ? onBrand : text);
         _rt->DrawTextW(&_forms[i], 1, _fLetter, D2D1::RectF(cell.left, cell.top + SF(2), cell.right, cell.top + SF(37)), b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-        if (i < 9) {   // the number to press, in a small keycap
+        if (i < 10) {   // the number to press (0 for the tenth), in a small keycap
             float cx = (cell.left + cell.right) / 2, ky = cell.top + SF(40);
             D2D1_RECT_F cap = D2D1::RectF(cx - SF(8), ky, cx + SF(8), ky + SF(14));
             if (!on) { b->SetColor(keycap); _rt->FillRoundedRectangle(D2D1::RoundedRect(cap, SF(4), SF(4)), b); }
             D2D1_COLOR_F nc = on ? onBrand : secondary; if (on) nc.a = 0.85f;
             b->SetColor(nc);
-            wchar_t num = (wchar_t)(L'1' + i);
+            wchar_t num = (wchar_t)(i == 9 ? L'0' : L'1' + i);
             _rt->DrawTextW(&num, 1, _fNum, cap, b);
         }
     }
@@ -130,31 +138,46 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             SetLayeredWindowAttributes(h, 0, (BYTE)_fade, LWA_ALPHA);
             SetWindowPos(h, nullptr, _finalX, _finalY + (int)(_slideY * (1 - e)), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (_fade >= 255) KillTimer(h, TIMER_FADE);
-        }
+        } else if (w == TIMER_CARET) caretTimedOut();
         return 0;
+    case WM_CARET: caretAnswered((unsigned)w); return 0;
     case WM_DPICHANGED: dropGraphics(); return 0;
     case WM_DESTROY: dropGraphics(); _win = nullptr; return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
 
-/// The text cursor of the app in front, in screen coordinates: the Win32 caret, else the accessible caret (browsers,
-/// Office), else the mouse pointer.
-static bool caretRect(RECT& out) {
-    HWND fg = GetForegroundWindow();
-    GUITHREADINFO gi = {sizeof(gi)};
-    if (fg && GetGUIThreadInfo(GetWindowThreadProcessId(fg, nullptr), &gi) && gi.hwndCaret && !IsRectEmpty(&gi.rcCaret)) {
-        out = gi.rcCaret; MapWindowPoints(gi.hwndCaret, nullptr, (POINT*)&out, 2); return true;
+// Where the text cursor is: classic text fields say at once. Any other app is asked on a thread of its own, since the
+// answer can take a while and this thread also runs the keyboard hook; the picker opens when it comes. After
+// CARET_WAIT_MS it opens with the best place known by then.
+static bool _waiting = false; static unsigned _request = 0;   // main thread
+static std::mutex _caretMutex; static HANDLE _caretWake = nullptr;
+static unsigned _asked = 0, _answered = 0; static caret::Place _place;   // under _caretMutex: the request to answer, the one _place is for
+static void publishPlace(const caret::Place& p, void* request) {
+    std::lock_guard<std::mutex> g(_caretMutex);
+    if (_asked == *(unsigned*)request) { _place = p; _answered = _asked; }
+}
+static void runCaret() {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    for (;;) {
+        WaitForSingleObject(_caretWake, INFINITE);
+        unsigned request; { std::lock_guard<std::mutex> g(_caretMutex); request = _asked; }
+        publishPlace(caret::ask(publishPlace, &request), &request);
+        PostMessageW(_win, WM_CARET, request, 0);
     }
-    HWND focus = gi.hwndFocus ? gi.hwndFocus : fg;
-    IAccessible* acc = nullptr;
-    if (focus && SUCCEEDED(AccessibleObjectFromWindow(focus, (DWORD)OBJID_CARET, IID_IAccessible, (void**)&acc)) && acc) {
-        long x = 0, y = 0, cw = 0, ch = 0; VARIANT self; self.vt = VT_I4; self.lVal = CHILDID_SELF;
-        HRESULT hr = acc->accLocation(&x, &y, &cw, &ch, self); acc->Release();
-        if (SUCCEEDED(hr) && (x || y) && ch > 0) { out = {x, y, x + std::max(1L, cw), y + ch}; return true; }
-    }
-    POINT p; GetCursorPos(&p); out = {p.x, p.y, p.x + 1, p.y + S(16)};
-    return false;
+}
+static void openAt(const RECT& caret);
+static void stopWaiting() { _waiting = false; if (_win) KillTimer(_win, TIMER_CARET); }
+static void caretAnswered(unsigned request) {
+    if (!_waiting || request != _request) return;   // closed, or opened, meanwhile
+    caret::Place p; { std::lock_guard<std::mutex> g(_caretMutex); p = _place; }
+    stopWaiting(); openAt(p.rect);
+}
+static void caretTimedOut() {
+    if (!_waiting) { KillTimer(_win, TIMER_CARET); return; }
+    caret::Place p; { std::lock_guard<std::mutex> g(_caretMutex); if (_answered == _request) p = _place; }
+    if (p.source == caret::NONE) p = caret::windowPlace();
+    stopWaiting(); openAt(p.rect);
 }
 
 void show(HINSTANCE inst, const std::wstring& forms) {
@@ -164,8 +187,22 @@ void show(HINSTANCE inst, const std::wstring& forms) {
         wc.hCursor = LoadCursor(nullptr, IDC_HAND);
         RegisterClassW(&wc); registered = true;
     }
-    _forms = forms; _sel = -1; _hover = -1;
-    RECT caret; caretRect(caret);
+    hide();
+    if (!_win) {
+        _win = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"BaKeyAccentPicker", L"", WS_POPUP,
+                               0, 0, 1, 1, nullptr, nullptr, inst, nullptr);
+        if (!_win) return;
+        DWORD round = 2; DwmSetWindowAttribute(_win, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE: round*/, &round, sizeof(round));
+    }
+    _forms = forms;
+    caret::Place p; if (caret::win32(p)) { openAt(p.rect); return; }
+    if (!_caretWake) { _caretWake = CreateEventW(nullptr, FALSE, FALSE, nullptr); std::thread(runCaret).detach(); }
+    { std::lock_guard<std::mutex> g(_caretMutex); _asked = ++_request; }
+    _waiting = true; SetTimer(_win, TIMER_CARET, CARET_WAIT_MS, nullptr); SetEvent(_caretWake);
+}
+
+/// Opens the picker for _forms next to this text cursor.
+static void openAt(const RECT& caret) {
     HMONITOR mon = MonitorFromPoint({caret.left, caret.top}, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(mon, &mi);
     UINT dx = 96, dy = 96;
@@ -173,17 +210,12 @@ void show(HINSTANCE inst, const std::wstring& forms) {
     static GetDpiForMonitorFn dpiFn = [] { HMODULE m = LoadLibraryW(L"shcore.dll"); return m ? (GetDpiForMonitorFn)GetProcAddress(m, "GetDpiForMonitor") : nullptr; }();
     UINT newDpi = dpiFn && SUCCEEDED(dpiFn(mon, 0, &dx, &dy)) ? dx : 96;
     if (newDpi != _dpi) { _dpi = newDpi; release(_fLetter); release(_fNum); }
-    int w = S(PAD) * 2 + S(CELL_W) * (int)forms.size(), h = S(PAD) * 2 + S(CELL_H);
+    int w = S(PAD) * 2 + S(CELL_W) * (int)_forms.size(), h = S(PAD) * 2 + S(CELL_H);
     int x = caret.left - S(PAD) - S(CELL_W) / 2, y = caret.top - h - S(8);           // above the letter, like macOS
     _slideY = S(6);
     if (y < mi.rcWork.top) { y = caret.bottom + S(8); _slideY = -S(6); }            // no room above: below, sliding down
     x = std::max((int)mi.rcWork.left, std::min(x, (int)mi.rcWork.right - w));
     _finalX = x; _finalY = y;
-    if (!_win) {
-        _win = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"BaKeyAccentPicker", L"", WS_POPUP,
-                               x, y, w, h, nullptr, nullptr, inst, nullptr);
-        DWORD round = 2; DwmSetWindowAttribute(_win, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE: round*/, &round, sizeof(round));
-    }
     COLORREF border = darkMode() ? RGB(58, 58, 62) : RGB(222, 222, 228);
     DwmSetWindowAttribute(_win, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof(border));
     _fade = 0; SetLayeredWindowAttributes(_win, 0, 0, LWA_ALPHA);
@@ -193,14 +225,14 @@ void show(HINSTANCE inst, const std::wstring& forms) {
     SetTimer(_win, TIMER_FADE, 15, nullptr);
 }
 
-void hide() { if (_win) { KillTimer(_win, TIMER_FADE); ShowWindow(_win, SW_HIDE); } _forms.clear(); _sel = -1; _hover = -1; }
-bool isOpen() { return _win && IsWindowVisible(_win) && !_forms.empty(); }
+void hide() { stopWaiting(); if (_win) { KillTimer(_win, TIMER_FADE); ShowWindow(_win, SW_HIDE); } _forms.clear(); _sel = -1; _hover = -1; }
+bool isOpen() { return _win && !_forms.empty() && (_waiting || IsWindowVisible(_win)); }   // about to open counts: its keys already work
 int selected() { return _sel; }
 void select(int i) { _sel = _forms.empty() ? -1 : std::max(0, std::min(i, (int)_forms.size() - 1)); if (_win) InvalidateRect(_win, nullptr, FALSE); }
 const std::wstring& shown() { return _forms; }
 HWND window() { return _win; }
 int hitTest(POINT p) {
-    if (!isOpen()) return -1;
+    if (!isOpen() || _waiting) return -1;
     RECT r; GetWindowRect(_win, &r); if (!PtInRect(&r, p)) return -1;
     int i = (p.x - r.left - S(PAD)) / S(CELL_W);
     return i >= 0 && i < (int)_forms.size() ? i : -1;

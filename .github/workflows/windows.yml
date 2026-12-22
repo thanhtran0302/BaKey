@@ -39,6 +39,13 @@ jobs:
           cmake -S Windows -B Windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build Windows/build --config Release --target bakey
         shell: pwsh
+      - name: Accent picker next to the text cursor of a web app
+        if: matrix.arch == 'x64'
+        run: |
+          & Windows/build/App/bakey_caret_test.exe
+          if ($LASTEXITCODE -eq 2) { Write-Host '::warning::caret test could not run here'; exit 0 }
+          exit $LASTEXITCODE
+        shell: pwsh
       - uses: actions/upload-artifact@v4
         if: hashFiles('Windows/App/CMakeLists.txt') != ''
         with:

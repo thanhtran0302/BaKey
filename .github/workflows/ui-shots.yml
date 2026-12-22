@@ -23,7 +23,7 @@ jobs:
       - name: Build
         run: |
           cmake -S Windows -B Windows/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          $out = cmake --build Windows/build --config Release --target bakey 2>&1; $code = $LASTEXITCODE
+          $out = cmake --build Windows/build --config Release --target bakey bakey_caret_test 2>&1; $code = $LASTEXITCODE
           # compiler errors as annotations: readable through the API without the log
           $out | ForEach-Object { if ("$_" -match ': (fatal )?error ') { "::error::$_" } else { "$_" } }
           exit $code
@@ -34,6 +34,9 @@ jobs:
           $p = Start-Process -FilePath Windows/build/App/BaKey.exe -ArgumentList "--ui-shots=$out" -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'screenshots timed out' }
           Get-ChildItem $out | Format-Table Name, Length | Out-Host
+          # the accent picker over a chat page in Edge; what the test found is in caret.txt
+          & Windows/build/App/bakey_caret_test.exe (Join-Path $out 'accent-in-web-app.png') | Tee-Object -FilePath (Join-Path $out 'caret.txt')
+          $global:LASTEXITCODE = 0
           if ((Get-ChildItem $out -Filter *.png).Count -eq 0) { throw 'no screenshots' }
         shell: pwsh
       - name: Push to claude/ui-shots
