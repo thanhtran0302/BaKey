@@ -17,12 +17,17 @@ extension Color {
     }()
 }
 
-/// "Vi" in the text color, "key" in brand indigo, bold.
+/// The first part in the text color, the second in brand indigo, bold: BaKey on the Mac, Vikey on iOS.
 struct Wordmark: View {
+    #if os(macOS)
+    private static let parts = ("Ba", "Key")
+    #else
+    private static let parts = ("Vi", "key")
+    #endif
     var size: CGFloat = 17
     var body: some View {
-        (Text("Vi").foregroundColor(.primary) + Text("key").foregroundColor(.brand))
+        (Text(Self.parts.0).foregroundColor(.primary) + Text(Self.parts.1).foregroundColor(.brand))
             .font(.system(size: size, weight: .bold))
-            .accessibilityLabel("Vikey")
+            .accessibilityLabel(Self.parts.0 + Self.parts.1)
     }
 }

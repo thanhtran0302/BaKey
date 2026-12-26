@@ -17,6 +17,7 @@ enum PrefKey {
     static let typingLogEnabled = "TypingLogEnabled"
     static let hotkey = "SwitchKeyStatus"
     static let teencode = "Teencode"
+    static let frenchAccents = "FrenchAccents"   // "tres" -> "très" at the end of the word
     static let telexStyle = "TelexStyle"   // D56: 0 Telex, 1 Simple Telex 1, 2 Simple Telex 2
     static let excludedApps = "ExcludedApps"   // bundle ids Vikey stays out of (array of String)
     static let keyboardOverrides = "KeyboardOverrides"   // input source id -> 1 (Vikey types) / 0 (Vikey stays out)
@@ -31,7 +32,7 @@ enum Preferences {
             PrefKey.useMacro: 1, PrefKey.macroInEnglish: 1, PrefKey.autoCapsMacro: 0,
             PrefKey.smartSwitch: 1, PrefKey.smartSwitchPerSite: false, PrefKey.autoSwitch: 1, PrefKey.pauseAfterManual: 1,
             PrefKey.typingLogKeys: 0, PrefKey.typingLogEnabled: 0, PrefKey.hotkey: Hotkey.defaultValue,
-            PrefKey.teencode: 1, PrefKey.telexStyle: 0, PrefKey.mainTab: "general",
+            PrefKey.teencode: 1, PrefKey.frenchAccents: 1, PrefKey.telexStyle: 0, PrefKey.mainTab: "general",
             PrefKey.excludedApps: ExcludedApps.defaults,
         ])
     }
@@ -46,7 +47,7 @@ enum LaunchAtLogin {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            NSLog("Vikey: launch at login change failed: \(error)")
+            NSLog("BaKey: launch at login change failed: \(error)")
         }
     }
 }

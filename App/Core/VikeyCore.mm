@@ -167,6 +167,12 @@ extern "C" {
     static Uint32 _enNavKeys[MAX_BUFF]; static int _enNavCount = 0, _enNavPrevN = 0, _enNavOffset = 0;
     static bool _enNavValid = true, _enNavAfterDouble = false;
 
+    // ---- BaKey: French accents put back ("tres" -> "très", vFrenchAccents; same logic as Engine/Driver.cpp and Windows) ----
+    static bool _faWordFrench = false;   // an accent was typed in this word (⌥E...): it already has the ones it needs
+    static int _faPrevLang = 0;          // the word before: 1 French for sure, 2 typed in Vietnamese, 0 go by its letters
+    static std::string _faViPrev;        // Vietnamese mode: the word before, plain letters followed by a space
+    static void FaReset() { _faWordFrench = false; _faPrevLang = 0; _faViPrev.clear(); }
+
     static void ResetEnglishWord(bool valid) {
         _enAfterDouble = false;
         _undoneCount = 0;
@@ -424,6 +430,7 @@ extern "C" {
         vRestoreIfWrongSpelling = get(@"RestoreIfInvalidWord", 1);
         vTeencode = get(@"Teencode", 1);   // D53: zui zẻ, zậy, gòy, thík
         vFrench = get(@"French", 1);       // trilingual fork: French words stay as typed
+        vFrenchAccents = get(@"FrenchAccents", 1);   // BaKey: "tres" -> "très" at the end of the word
         vTelexStyle = get(@"TelexStyle", 0);   // D56: Telex / Simple Telex 1 / 2
         vUseModernOrthography = get(@"ModernOrthography", 1);
                 vUseSmartSwitchKey = get(@"UseSmartSwitchKey", 1);
@@ -469,6 +476,7 @@ extern "C" {
     }
 
     void RequestNewSession() {
+        FaReset();
         //send event signal to Engine
         vKeyHandleEvent(vKeyEvent::Mouse, vKeyEventState::MouseDown, 0);
     }
@@ -556,6 +564,7 @@ extern "C" {
         queryFrontMostApp();
         _siteHost = nil;          // the new app's tab is looked up below; until then use the app key
         ResetEnglishWord(true);
+        FaReset();
         _autoFixUndo.active = false;
         ApplySmartSwitch();
         UpdateSiteWatcher();
@@ -563,6 +572,7 @@ extern "C" {
 
     void OnSiteChanged() {
         ResetEnglishWord(true);
+        FaReset();
         _autoFixUndo.active = false;
         ApplySmartSwitch();
         startNewSession();
@@ -697,6 +707,7 @@ extern "C" {
         PauseAutoSwitchAfterManual();
         _autoFixUndo.active = false;
         ResetEnglishWord(true);
+        FaReset();
         if (vLanguage == 0)
             vLanguage = 1;
         else
@@ -774,7 +785,7 @@ extern "C" {
 
     NSString* TLLogPath() {
         NSString* dir = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
-                         stringByAppendingPathComponent:@"Vikey"];
+                         stringByAppendingPathComponent:@"BaKey"];
         [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
         return [dir stringByAppendingPathComponent:@"typing-log.jsonl"];
     }
@@ -1082,6 +1093,118 @@ extern "C" {
         _enAfterDouble = !atWordBreak;   // at its end, "mixx" may become "mix"
     }
 
+    /// BaKey: l' d' j' qu'... : the word after an elision is French ("l'hotel" -> "l'hôtel").
+    static bool FaElision(const char* w) {
+        static const char* E[] = {"l", "d", "j", "m", "n", "s", "t", "c", "qu", "jusqu", "lorsqu", "puisqu", nullptr};
+        for (int i = 0; E[i]; i++) if (!strcasecmp(w, E[i])) return true;
+        return false;
+    }
+    /// The keys' letters ("Tres"); false when one isn't a..z.
+    static bool FaLetters(const Uint32* keys, int count, char* out, int size) {
+        if (count >= size) return false;
+        for (int i = 0; i < count; i++) {
+            Uint16 c = keyCodeToCharacter(keys[i]);
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return false;
+            out[i] = (char)c;
+        }
+        out[count] = 0;
+        return true;
+    }
+    /// The break keys that put accents back: space , ; ! ? : ) (not '.': "schema.sql"; not Enter, which sends, D62)
+    static bool FaBreakKey() {
+        if (OTHER_CONTROL_KEY) return false;
+        bool shift = _flag & kCGEventFlagMaskShift;
+        return _keycode == KEY_SPACE || _keycode == KEY_COMMA || _keycode == KEY_SEMICOLON ||
+               (shift && (_keycode == KEY_SLASH || _keycode == KEY_1 || _keycode == KEY_0));
+    }
+    static UniChar FaBreakChar() {
+        return _keycode == KEY_SPACE ? ' ' : (UniChar)keyCodeToCharacter(_keycode | ((_flag & kCGEventFlagMaskShift) ? CAPS_MASK : 0));
+    }
+    /// ⌥ with a letter or `: a dead key or a ready accent (⌥E, ⌥C). The user is putting this word's accents in.
+    static void FaNoteOptionKey() {
+        if (!(_flag & kCGEventFlagMaskAlternate) || (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) return;
+        if (IsLetterKey(_keycode) || _keycode == KEY_BACKQUOTE) _faWordFrench = true;
+    }
+    /// Replaces the characters just before the cursor (remove, the break key included when it is on screen already)
+    /// with the accented word and the break key. Same steps as SendEngineOutput.
+    static void FaSend(int remove, const Uint16* acc, int n, UniChar brk) {
+        if (shouldUseRecommendWorkaround(FRONT_APP)) { SendEmptyCharacter(); remove++; }
+        if (shouldUseSelectionReplacement(FRONT_APP)) {
+            const UniChar placeholder = 0x202F;
+            PostText(&placeholder, 1);
+            for (int i = 0; i <= remove; i++) SendShiftAndLeftArrow();
+            remove = 0;
+        }
+        for (int i = 0; i < remove; i++) SendBackspace();
+        UniChar text[48]; int k = 0;
+        for (int i = 0; i < n && k < 46; i++) text[k++] = (UniChar)acc[i];
+        text[k++] = brk;
+        PostText(text, k);
+        TLCount(@"fr_accent");
+    }
+    /// Backspace: the first takes the break key, a second one puts the letters back as typed (like an auto-fix, D61).
+    static void FaRememberUndo(const char* word, int n, const Uint32* keys, int language) {
+        _autoFixUndo.active = false;
+        if (n > MAX_BUFF) return;
+        for (int i = 0; i < n; i++) _autoFixUndo.text[i] = (UniChar)word[i];
+        _autoFixUndo.textCount = n;
+        _autoFixUndo.keyCount = keys ? n : 0;
+        if (keys) memcpy(_autoFixUndo.keys, keys, n * sizeof(Uint32));
+        _autoFixUndo.removeCount = n + 1;
+        _autoFixUndo.language = language;
+        _autoFixUndo.breakGone = false;
+        _autoFixUndo.active = true;
+    }
+
+    /// Vietnamese mode: a key that isn't a break for accents (a letter, ', Backspace...): follow the word before.
+    static void FaVietnameseOtherKey(const char* before, int beforeLen) {
+        if (OTHER_CONTROL_KEY) {
+            if (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl)) FaReset(); else FaNoteOptionKey();
+            return;
+        }
+        if (IsLetterKey(_keycode) || _keycode == KEY_DELETE) return;
+        _faPrevLang = _keycode == KEY_QUOTE && !(_flag & kCGEventFlagMaskShift) && beforeLen > 0 && FaElision(before) ? 1 : 0;
+        _faViPrev.clear(); _faWordFrench = false;
+    }
+    /// Vietnamese mode, the break key went through the engine. before: the word on screen before it when it was plain
+    /// letters (beforeLen -1 otherwise). sent: the engine typed its output (del, sentText, the break key included) and the
+    /// key is consumed; else nothing was typed and the key is still to go (true = done here). When the word now on screen
+    /// is plain letters French writes with accents ("role" -> "rôle"), it gets them. Same as VikeyDriver::accentAfterVietnameseBreak.
+    static bool FaAfterVietnameseBreak(const char* before, int beforeLen, bool sent, int del, const std::u16string& sentText, bool switched) {
+        auto isLetter = [](char16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+        std::string prev = _faViPrev; _faViPrev.clear();
+        int wasLang = _faPrevLang;
+        _faPrevLang = switched ? 0 : wasLang == 1 && beforeLen > 0 ? 1 : 2;   // plain letters right after l' j'... ("j'ai") stay French
+        UniChar brk = FaBreakChar();
+        std::u16string text = sentText;
+        if (sent) { if (text.empty() || text.back() != brk) return false; text.pop_back(); }
+        size_t cut = text.size();
+        while (cut > 0 && isLetter(text[cut - 1])) cut--;
+        int prefix = 0;
+        if (cut == 0) {   // the word starts before what the engine typed
+            if (beforeLen >= 0 && del <= beforeLen) prefix = beforeLen - del;
+            else if (!sent || beforeLen >= 0 || del != vAutoSwitchUndoCount) return false;   // not sure where the word starts
+        }
+        std::string word(before, prefix);
+        for (size_t i = cut; i < text.size(); i++) word.push_back((char)text[i]);
+        if (word.empty() || word.size() >= 40) return false;
+        if (_keycode == KEY_SPACE) _faViPrev = word;
+        if (word.size() < 2) return false;
+        Uint16 acc[40];
+        int n = vFrenchAccentWord(word.c_str(), prev.c_str(), wasLang, !switched, acc);
+        if (n != (int)word.size()) return false;
+        FaSend(sent ? n + 1 : n, acc, n, brk);   // sent: the word and the break key are on screen already
+        _faViPrev.clear(); _faPrevLang = 1;
+        if (!switched) {   // French: leave Vietnamese; Backspace twice puts the letters back
+            FaRememberUndo(word.c_str(), n, NULL, 1);
+            if (vAutoSwitchByTyping) {
+                AutoSwitchTo(0, @"fr_accent");
+                ResetEnglishWord(IsWhitespaceKey(_keycode));
+            } else startNewSession();
+        }
+        return true;
+    }
+
     static bool OtherInputSourceActive() {
         return _otherInputLanguage;
     }
@@ -1091,6 +1214,7 @@ extern "C" {
     static bool HandleEnglishKeyForAutoSwitch() {
         if ((OTHER_CONTROL_KEY) && !PLAIN_ARROW) {
             ResetEnglishWord(true);
+            if (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl)) FaReset(); else FaNoteOptionKey();
             _enAfterShortcut = (_flag & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl)) != 0;
             return false;
         }
@@ -1158,6 +1282,16 @@ extern "C" {
         const Uint32* previous[2] = {_enPrevKeys[0], _enPrevKeys[1]};
         vAutoSwitchPrevRestored = _enPrevRestored && _enPrevN >= 1;
         bool converted = checked && vAutoSwitchCheckEnglishWord(_enKeys, count, previous, _enPrevCounts, _enPrevN);
+        // BaKey: a French word typed without its accents gets them ("tres" -> "très ")
+        Uint16 faAcc[40]; int faN = 0; char faWord[40], faPrev[40] = "";
+        if (vFrenchAccents && !converted && checked && !_faWordFrench && FaBreakKey() && FaLetters(_enKeys, count, faWord, 40)) {
+            if (_enPrevN >= 1 && !FaLetters(_enPrevKeys[0], _enPrevCounts[0], faPrev, 40)) faPrev[0] = 0;
+            faN = vFrenchAccentWord(faWord, faPrev, _faPrevLang, false, faAcc);
+            if (faN != count) faN = 0;
+        }
+        if (wordEnd) _faPrevLang = _faWordFrench || faN ? 1 : 0;
+        if (_keycode == KEY_QUOTE && !shift) { char w[40]; _faPrevLang = valid && FaLetters(_enKeys, count, w, 8) && FaElision(w) ? 1 : 0; }
+        _faWordFrench = false;
         // remember this word for look-back only if it was followed by a single space
         if (!converted && _keycode == KEY_SPACE && valid && count >= 1) {
             _enPrevRestored = false;
@@ -1168,6 +1302,11 @@ extern "C" {
             if (_enPrevN < 2) _enPrevN++;
         } else {
             _enPrevN = 0;
+        }
+        if (!converted && faN) {
+            FaSend(count, faAcc, faN, FaBreakChar());
+            FaRememberUndo(faWord, count, _enKeys, vLanguage);
+            return true;
         }
         if (!converted) return false;
 
@@ -1319,11 +1458,21 @@ extern "C" {
             return event;
         
         _proxy = proxy;
+
+        // BaKey: a letter held down is macOS's own accent menu (é è ê): its repeats are no Telex ("e" held gave "ê").
+        // What the user picks there isn't seen here, so the rest of the word stays as typed.
+        if (type == kCGEventKeyDown && IsLetterKey(_keycode) && !(OTHER_CONTROL_KEY) && CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat)) {
+            _enValid = false;
+            _faWordFrench = true;
+            if (vLanguage == 1) startNewSession();
+            return event;
+        }
         
         //If is in english mode
         if (vLanguage == 0) {
             if (type == kCGEventLeftMouseDown || type == kCGEventRightMouseDown) {
                 ResetEnglishWord(true);
+                FaReset();
                 if (vUseSmartSwitchKey) NudgeSiteCheck();
                 return event;
             }
@@ -1354,19 +1503,32 @@ extern "C" {
         if (type == kCGEventKeyDown) {
             //send event signal to Engine
             vAutoSwitchRequest = -1;
+            bool faBreak = vFrenchAccents && FaBreakKey() && !_faWordFrench;
+            char faBefore[40]; int faBeforeLen = faBreak || _keycode == KEY_QUOTE ? vCurrentWordPlain(faBefore, 40) : -1;
             vKeyHandleEvent(vKeyEvent::Keyboard,
                             vKeyEventState::KeyDown,
                             _keycode,
                             _flag & kCGEventFlagMaskShift ? 1 : (_flag & kCGEventFlagMaskAlphaShift ? 2 : 0),
                             (OTHER_CONTROL_KEY) && !PLAIN_ARROW);
             if (pData->code == vDoNothing) { //do nothing
+                if (faBreak) return FaAfterVietnameseBreak(faBefore, faBeforeLen, false, 0, std::u16string(), false) ? NULL : event;
+                FaVietnameseOtherKey(faBefore, faBeforeLen);
                 return event;
             } else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //handle result signal
                 
                 bool autoSwitchAtBreak = vAutoSwitchRequest == 0 && !IsLetterKey(_keycode);
                 int correctedCount = pData->newCharCount;
+                // what the engine is about to type (for the French accents after it)
+                int faDel = pData->backspaceCount; std::u16string faText;
+                if (faBreak) {
+                    for (int k = pData->newCharCount - 1; k >= 0; k--) faText += (char16_t)CharacterOf(pData->charData[k]);
+                    if (pData->code == vRestore || pData->code == vRestoreAndStartNewSession) faText += (char16_t)FaBreakChar();
+                }
                 SendEngineOutput();
-                if (vAutoSwitchRequest == 0) ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak);
+                bool switched = vAutoSwitchRequest == 0;
+                if (switched) ApplyAutoSwitchToEnglish(correctedCount, autoSwitchAtBreak);
+                if (faBreak) FaAfterVietnameseBreak(faBefore, faBeforeLen, true, faDel, faText, switched);
+                else FaVietnameseOtherKey(faBefore, faBeforeLen);
             }
             
             return NULL;
@@ -1569,6 +1731,7 @@ static void StopTap(CFMachPortRef* tap, CFRunLoopSourceRef* source) {
 
 + (void)resetTyping {
     ResetEnglishWord(true);
+    FaReset();
     _autoFixUndo.active = false;
     startNewSession();
 }

@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // before anything else: no event tap, no windows, no focus taken (it runs while others use the Mac)
         if let dir = UserDefaults.standard.string(forKey: "emojiSelfTest") { EmojiSelfTest.run(dir: dir); return }
         if let dir = UserDefaults.standard.string(forKey: "renderMainWindow") { MainWindowProposals.run(dir: dir); return }
-        if UserDefaults.standard.bool(forKey: "crashSelfTest") { fatalError("Vikey crash self-test") }   // -crashSelfTest YES
+        if UserDefaults.standard.bool(forKey: "crashSelfTest") { fatalError("BaKey crash self-test") }   // -crashSelfTest YES
         #endif
         Migration.fromOpenKeyIfNeeded()
         // people who already use Vikey (permission granted) don't get the first-run guide on update
@@ -15,7 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(true, forKey: OnboardingView.doneKey)
         }
         AppState.shared.startIfPossible()
-        _ = Updater.shared                     // starts Sparkle: daily update checks
         EmojiPicker.shared.install()
         CrashReporter.checkAtLaunch()          // after a crash: ask to send the report (never typed text)
         if UserDefaults.standard.bool(forKey: "showOnboarding") { OnboardingWindow.show() }   // -showOnboarding YES (screenshots)
@@ -36,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
             VikeyCore.frontmostAppChanged()
-            MainActor.assumeIsolated { AppState.shared.frontAppChanged() }   // queue: .main
+            Task { @MainActor in AppState.shared.frontAppChanged() }
         }
         ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
             VikeyCore.activeSpaceChanged()
@@ -45,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             VikeyCore.stop()
         }
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AppState.shared.startIfPossible() }   // queue: .main
+            Task { @MainActor in AppState.shared.startIfPossible() }
         }
     }
 

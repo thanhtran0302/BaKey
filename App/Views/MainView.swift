@@ -13,6 +13,7 @@ struct MainView: View {
     @AppStorage(PrefKey.mainTab) private var tab = "general"
     @AppStorage(PrefKey.autoSwitch) private var autoSwitch = 1
     @AppStorage(PrefKey.smartSwitch) private var smartSwitch = 1
+    @AppStorage(PrefKey.frenchAccents) private var frenchAccents = 1
     @AppStorage(PrefKey.pauseAfterManual) private var pauseAfterManual = 1
     @AppStorage(PrefKey.smartSwitchPerSite) private var perSite = true
     @AppStorage(PrefEmoji.enabled) private var emojiOn = 0
@@ -23,7 +24,6 @@ struct MainView: View {
     @State private var keyboardChoices = KeyboardLayouts.overrides
     @State private var installedKeyboards = KeyboardLayouts.installed()
     @State private var lastContentHeight: CGFloat = 0
-    @ObservedObject private var updater = Updater.shared
 
     var body: some View {
         // taller than the screen (a long list of excluded apps): the window stops at its edge (HostedWindow) and this scrolls (#51)
@@ -46,13 +46,13 @@ struct MainView: View {
                 Windows.main.fitToContent(height: newHeight)
             }
         }
-        .alert("Vikey chưa được phép đọc địa chỉ trang web", isPresented: $browserDenied) {
+        .alert("BaKey chưa được phép đọc địa chỉ trang web", isPresented: $browserDenied) {
             Button("Mở Cài đặt hệ thống") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
             }
             Button("Để sau", role: .cancel) {}
         } message: {
-            Text("Vào Quyền riêng tư & Bảo mật › Tự động hoá, bật trình duyệt của bạn dưới Vikey, rồi bật lại tuỳ chọn này.")
+            Text("Vào Quyền riêng tư & Bảo mật › Tự động hoá, bật trình duyệt của bạn dưới BaKey, rồi bật lại tuỳ chọn này.")
         }
     }
 
@@ -145,14 +145,17 @@ struct MainView: View {
     }
     @ViewBuilder private var autoRows: some View {
                 Toggle(isOn: flag($autoSwitch)) {
-                    Tip("Tự chuyển Anh/Việt", "Gõ một từ tiếng Anh khi đang ở tiếng Việt (hoặc ngược lại), Vikey tự sửa từ đó và chuyển chế độ. Bấm Xoá ngay sau đó để hoàn tác.")
+                    Tip("Tự chuyển Anh/Việt", "Gõ một từ tiếng Anh khi đang ở tiếng Việt (hoặc ngược lại), BaKey tự sửa từ đó và chuyển chế độ. Bấm Xoá ngay sau đó để hoàn tác.")
                 }
                 Toggle(isOn: flag($pauseAfterManual)) {
-                    Tip("Tạm dừng 5 giây", "Khi bạn tự bấm chuyển Anh/Việt, Vikey không tự chuyển trong 5 giây, để giữ đúng lựa chọn của bạn.")
+                    Tip("Tạm dừng 5 giây", "Khi bạn tự bấm chuyển Anh/Việt, BaKey không tự chuyển trong 5 giây, để giữ đúng lựa chọn của bạn.")
                 }
                 .disabled(autoSwitch == 0)
+                Toggle(isOn: flag($frenchAccents)) {
+                    Tip("Dấu tiếng Pháp (accents)", "Gõ một từ tiếng Pháp không dấu, BaKey thêm dấu khi gõ xong từ: tres thành très, etait thành était. Bấm Xoá hai lần ngay sau đó để trả lại.")
+                }
                 Toggle(isOn: flag($smartSwitch)) {
-                    Tip("Nhớ theo ứng dụng", "Vikey nhớ bạn dùng tiếng Anh hay tiếng Việt ở mỗi ứng dụng và tự chuyển lại khi bạn quay về ứng dụng đó.")
+                    Tip("Nhớ theo ứng dụng", "BaKey nhớ bạn dùng tiếng Anh hay tiếng Việt ở mỗi ứng dụng và tự chuyển lại khi bạn quay về ứng dụng đó.")
                 }
                 Toggle(isOn: Binding(get: { perSite }, set: { setPerSite($0) })) {
                     Tip("Nhớ theo trang web", "Trong Safari, Chrome, Edge, Brave, Arc, Vivaldi, Opera: nhớ tiếng Anh hay tiếng Việt cho từng trang web. Cần quyền đọc địa chỉ tab đang mở, chỉ dùng trên máy bạn.")
@@ -177,7 +180,7 @@ struct MainView: View {
                     Tip("Kiểm tra chính tả", "Chỉ bỏ dấu khi từ đang gõ đúng quy tắc chính tả tiếng Việt.")
                 }
                 Toggle(isOn: flag($restore)) {
-                    Tip("Trả lại phím khi sai", "Khi gõ xong một từ sai chính tả tiếng Việt, Vikey trả lại đúng các phím bạn đã gõ.")
+                    Tip("Trả lại phím khi sai", "Khi gõ xong một từ sai chính tả tiếng Việt, BaKey trả lại đúng các phím bạn đã gõ.")
                 }
                 .disabled(spelling == 0)
                 Toggle(isOn: flag($teencode)) {
@@ -203,7 +206,7 @@ struct MainView: View {
                 }
     }
     @ViewBuilder private var excludedRows: some View {
-                Text("Trong các ứng dụng này Vikey không gõ tiếng Việt và không tự chuyển (hợp với phần mềm điều khiển máy từ xa). Phím chuyển Anh/Việt vẫn dùng được.")
+                Text("Trong các ứng dụng này BaKey không gõ tiếng Việt và không tự chuyển (hợp với phần mềm điều khiển máy từ xa). Phím chuyển Anh/Việt vẫn dùng được.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(excluded.filter(ExcludedApps.isInstalled), id: \.self) { id in
@@ -233,7 +236,7 @@ struct MainView: View {
                 }
     }
     @ViewBuilder private var keyboardRows: some View {
-                Text("Vikey tự đoán theo ngôn ngữ của bàn phím: bàn phím tiếng Nhật, Trung, Hàn... thì Vikey không gõ, để bộ gõ của chúng làm việc. Đoán sai (ví dụ bàn phím bạn tự tạo)? Thêm bàn phím vào đây rồi bật để Vikey gõ tiếng Việt trên đó, hoặc tắt để Vikey nhường. Bàn phím không có trong danh sách vẫn theo cách đoán.")
+                Text("BaKey tự đoán theo ngôn ngữ của bàn phím: bàn phím tiếng Nhật, Trung, Hàn... thì BaKey không gõ, để bộ gõ của chúng làm việc. Đoán sai (ví dụ bàn phím bạn tự tạo)? Thêm bàn phím vào đây rồi bật để BaKey gõ tiếng Việt trên đó, hoặc tắt để BaKey nhường. Bàn phím không có trong danh sách vẫn theo cách đoán.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(keyboardChoices.keys.sorted(), id: \.self) { id in
@@ -264,15 +267,12 @@ struct MainView: View {
     }
     @ViewBuilder private var generalRows: some View {
                 Toggle(isOn: Binding(get: { launchAtLogin }, set: { LaunchAtLogin.set($0); launchAtLogin = LaunchAtLogin.isEnabled })) {
-                    Tip("Mở Vikey khi đăng nhập", "Tự mở Vikey mỗi khi bạn đăng nhập vào máy Mac.")
-                }
-                Toggle(isOn: Binding(get: { updater.automatic }, set: { updater.automatic = $0 })) {
-                    Tip("Tự động cập nhật", "Mỗi ngày Vikey kiểm tra bản mới trên vikey.app, tự tải về và cài khi bạn thoát Vikey hoặc tắt máy.")
+                    Tip("Mở BaKey khi đăng nhập", "Tự mở BaKey mỗi khi bạn đăng nhập vào máy Mac.")
                 }
                 LabeledContent {
                     Button("Gửi góp ý…") { Feedback.open() }
                 } label: {
-                    Tip("Góp ý", "Báo lỗi hoặc góp ý cho Vikey: mở trang vikey.app/feedback trong trình duyệt.")
+                    Tip("Góp ý", "Báo lỗi hoặc góp ý cho BaKey: mở trang GitHub của BaKey trong trình duyệt.")
                 }
     }
 
