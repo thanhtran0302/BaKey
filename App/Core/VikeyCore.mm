@@ -774,7 +774,7 @@ extern "C" {
 
     NSString* TLLogPath() {
         NSString* dir = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
-                         stringByAppendingPathComponent:@"Vikey"];
+                         stringByAppendingPathComponent:@"BaKey"];
         [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
         return [dir stringByAppendingPathComponent:@"typing-log.jsonl"];
     }

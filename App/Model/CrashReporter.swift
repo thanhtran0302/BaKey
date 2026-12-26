@@ -1,12 +1,13 @@
 import AppKit
 
 /// After Vikey crashed, macOS leaves a report in ~/Library/Logs/DiagnosticReports. On the next launch Vikey asks
-/// whether to send it (or sends it if the user chose "always"), to vikey.app/api/crash. A report has no typed text:
+/// whether to send it (or sends it if the user chose "always"), to the endpoint below. A report has no typed text:
 /// the crash location in the code, the version and macOS. Home folder paths are reduced to "~" before sending.
 enum CrashReporter {
     static let autoKey = "CrashReportsAuto"          // the user chose "always send, don't ask"
     private static let seenKey = "CrashReportsSeenUntil"
-    static var endpoint = URL(string: UserDefaults.standard.string(forKey: "crashEndpoint") ?? "https://vikey.app/api/crash")!
+    /// BaKey has no server yet, and vikey.app is upstream's: nothing is sent unless a "crashEndpoint" setting names one.
+    static var endpoint: URL? { UserDefaults.standard.string(forKey: "crashEndpoint").flatMap { URL(string: $0) } }
 
     /// Reports from the last 3 days that weren't handled yet, newest first.
     static func pending() -> [URL] {
@@ -16,7 +17,7 @@ enum CrashReporter {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         return files.filter { u in
             let n = u.lastPathComponent
-            guard n.hasPrefix("Vikey-") || n.hasPrefix("Vikey_"), ["ips", "crash"].contains(u.pathExtension) else { return false }
+            guard n.hasPrefix("BaKey-") || n.hasPrefix("BaKey_"), ["ips", "crash"].contains(u.pathExtension) else { return false }
             let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
             return d > since
         }.sorted { $0.lastPathComponent > $1.lastPathComponent }
@@ -24,6 +25,7 @@ enum CrashReporter {
 
     /// Called at launch: one question for the newest report, the others are marked handled with it.
     @MainActor static func checkAtLaunch() {
+        guard endpoint != nil else { return }
         let files = pending()
         guard let newest = files.first else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: seenKey)
@@ -33,8 +35,8 @@ enum CrashReporter {
 
     @MainActor static func ask(_ report: URL) {
         let a = NSAlert()
-        a.messageText = "Vikey vừa bị thoát đột ngột"
-        a.informativeText = "Gửi báo cáo lỗi để Vikey sửa lỗi này? Báo cáo chỉ có thông tin kỹ thuật: vị trí lỗi trong mã, phiên bản Vikey và macOS. Không có chữ bạn đã gõ."
+        a.messageText = "BaKey vừa bị thoát đột ngột"
+        a.informativeText = "Gửi báo cáo lỗi để BaKey sửa lỗi này? Báo cáo chỉ có thông tin kỹ thuật: vị trí lỗi trong mã, phiên bản BaKey và macOS. Không có chữ bạn đã gõ."
         a.addButton(withTitle: "Gửi báo cáo")
         a.addButton(withTitle: "Không gửi")
         a.showsSuppressionButton = true
@@ -46,7 +48,7 @@ enum CrashReporter {
     }
 
     static func send(_ report: URL) {
-        guard var text = try? String(contentsOf: report, encoding: .utf8) else { return }
+        guard let endpoint, var text = try? String(contentsOf: report, encoding: .utf8) else { return }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         text = text.replacingOccurrences(of: home, with: "~")
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -65,7 +67,7 @@ enum CrashReporter {
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         URLSession.shared.uploadTask(with: req, from: body) { _, resp, err in
-            NSLog("Vikey crash report sent: %d %@", (resp as? HTTPURLResponse)?.statusCode ?? -1, err?.localizedDescription ?? "")
+            NSLog("BaKey crash report sent: %d %@", (resp as? HTTPURLResponse)?.statusCode ?? -1, err?.localizedDescription ?? "")
         }.resume()
     }
 }

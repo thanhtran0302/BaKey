@@ -7,7 +7,7 @@ struct MenuBarContent: View {
 
     var body: some View {
         if state.needsOnboarding {
-            Button("Cấp quyền cho Vikey…") { OnboardingWindow.show() }
+            Button("Cấp quyền cho BaKey…") { OnboardingWindow.show() }
             Divider()
         }
         Toggle(isOn: Binding(get: { state.language == 1 }, set: { state.setLanguage($0 ? 1 : 0) })) {
@@ -29,15 +29,16 @@ struct MenuBarContent: View {
             }
         }
         Divider()
-        Button("Mở Vikey…") { Windows.main.show() }
+        Button("Mở BaKey…") { Windows.main.show() }
             .keyboardShortcut(",")
         Divider()
+        Group {   // at most 10 views per builder before Swift 5.9
         Button("Hướng dẫn…") { OnboardingWindow.show() }
         Button("Gửi góp ý…") { Feedback.open() }
-        Button("Kiểm tra cập nhật…") { Updater.shared.checkForUpdates() }
-        Button("Giới thiệu Vikey") { AboutPanel.show() }
-        Button("Thoát Vikey") { NSApp.terminate(nil) }
+        Button("Giới thiệu BaKey") { AboutPanel.show() }
+        Button("Thoát BaKey") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
+        }
     }
 }
 
@@ -54,11 +55,8 @@ struct DebugMenu: View {
     }
 }
 
-/// vikey.app/feedback with the platform and version, so a report says where it came from.
+/// BaKey's page on GitHub (vikey.app/feedback is upstream's).
 enum Feedback {
-    static var url: URL {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        return URL(string: "https://vikey.app/feedback?platform=macos&v=\(v)")!
-    }
+    static let url = URL(string: "https://github.com/thanhtran0302/BaKey")!
     static func open() { NSWorkspace.shared.open(url) }
 }

@@ -65,8 +65,10 @@ chaque écran sur la branche `claude/installer-shots`.
 
 Pour publier une version : Actions → **Publier BaKey** → Run workflow, avec le numéro de version.
 
-macOS : `xcodegen generate` puis `xcodebuild -project Vikey.xcodeproj -scheme Vikey -configuration Release build`
-(l'app Mac porte encore le nom Vikey dans le projet Xcode).
+macOS, sans Xcode : `bash Tools/macos/build_app.sh` (outils en ligne de commande d'Apple, Swift 5.8 ou plus). L'app est
+dans `build/BaKey.app`, signée pour ce Mac seulement. Elle n'a pas de mise à jour automatique : relancez le script.
+
+Avec Xcode : `xcodegen generate` puis `xcodebuild -project Vikey.xcodeproj -scheme Vikey -configuration Release build`.
 
 ## Tests du moteur
 

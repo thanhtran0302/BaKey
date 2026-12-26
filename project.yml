@@ -12,10 +12,6 @@ settings:
     MARKETING_VERSION: "1.0.34"
     CURRENT_PROJECT_VERSION: "36"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
-packages:
-  Sparkle:
-    url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.10.1
 targets:
   Vikey:
     type: application
@@ -23,7 +19,6 @@ targets:
     dependencies:
       - sdk: Carbon.framework
       - sdk: ApplicationServices.framework
-      - package: Sparkle
     sources:
       - path: App
       - path: Engine
@@ -32,8 +27,9 @@ targets:
           - "platforms/linux.h"
     settings:
       base:
-        PRODUCT_NAME: Vikey
-        PRODUCT_BUNDLE_IDENTIFIER: com.devuap.vikey
+        PRODUCT_NAME: BaKey
+        PRODUCT_MODULE_NAME: Vikey
+        PRODUCT_BUNDLE_IDENTIFIER: com.thanhtran0302.bakey
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Vikey.entitlements
         CODE_SIGN_STYLE: Manual
