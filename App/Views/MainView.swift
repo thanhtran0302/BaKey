@@ -13,6 +13,7 @@ struct MainView: View {
     @AppStorage(PrefKey.mainTab) private var tab = "general"
     @AppStorage(PrefKey.autoSwitch) private var autoSwitch = 1
     @AppStorage(PrefKey.smartSwitch) private var smartSwitch = 1
+    @AppStorage(PrefKey.frenchAccents) private var frenchAccents = 1
     @AppStorage(PrefKey.pauseAfterManual) private var pauseAfterManual = 1
     @AppStorage(PrefKey.smartSwitchPerSite) private var perSite = true
     @AppStorage(PrefEmoji.enabled) private var emojiOn = 0
@@ -150,6 +151,9 @@ struct MainView: View {
                     Tip("Tạm dừng 5 giây", "Khi bạn tự bấm chuyển Anh/Việt, BaKey không tự chuyển trong 5 giây, để giữ đúng lựa chọn của bạn.")
                 }
                 .disabled(autoSwitch == 0)
+                Toggle(isOn: flag($frenchAccents)) {
+                    Tip("Dấu tiếng Pháp (accents)", "Gõ một từ tiếng Pháp không dấu, BaKey thêm dấu khi gõ xong từ: tres thành très, etait thành était. Bấm Xoá hai lần ngay sau đó để trả lại.")
+                }
                 Toggle(isOn: flag($smartSwitch)) {
                     Tip("Nhớ theo ứng dụng", "BaKey nhớ bạn dùng tiếng Anh hay tiếng Việt ở mỗi ứng dụng và tự chuyển lại khi bạn quay về ứng dụng đó.")
                 }
